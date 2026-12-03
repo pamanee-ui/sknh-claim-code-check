@@ -856,11 +856,22 @@ function makeChecker(DATA){
     return ['C',`${c} ต้องคู่กับ ICD-9: ${need} — แถวนี้ลง ${r.i9.join(', ')} ไม่อยู่ในคู่ (I04)`,fix];
   }
   const label=(st,why)=>st==='C'?'✗ ติด C'+((why.match(/\((I\d\d)\)/)||[])[1]?` (${why.match(/\((I\d\d)\)/)[1]})`:''):st==='risk'?'⚠ เสี่ยงติด C':st==='notuc'?(why.includes('จ่ายตรง')?'— ไม่ติด C แต่เบิกจ่ายตรงไม่ได้':'— ไม่ติด C แต่เบิก UC ไม่ได้'):st==='copay'?'— ไม่ติด C แต่ต้อง co-pay':'✓ ไม่ติด C';
-  return {check,codes9,label};
+  const OVER_TXT='เกินจำนวนจ่ายสูงสุด UC'; // Pam 3 ธ.ค. 69: ตรวจจำนวน Inst ต่อ AN (เฉพาะ UC) ; ตรงกับ combine.py over_qty
+  function check2(r){
+    let [st,why,fix]=check(r);
+    if(st!=='notuc'&&st!=='copay'&&!r.ofc){
+      const e=PR.get(r.c), m=/^\d+/.exec(String((e&&e.mx)||'')), q=r.qn||1;
+      if(m&&q>+m[0]){ const mx=+m[0];
+        why+=` ; ⚠ ${OVER_TXT}: เบิก ${q} ชิ้น สูงสุด ${mx} ชิ้น — ส่วนที่เกิน ${q-mx} ชิ้นถูก deny`;
+        fix=((fix==='ไม่ต้องแก้'||fix==='—')?'':fix+' ; ')+`ตรวจจำนวนที่ใช้จริง ; เบิกได้ไม่เกิน ${mx} ชิ้น`; }
+    }
+    return [st,why,fix];
+  }
+  return {check:check2,codes9,label,OVER_TXT};
 }
 /*CHECK-END*/
 const CHK=makeChecker(DATA);
-const RED='FFFF0000', WARN_TXT='อย่าเพิ่งเคลมเคสไฮไลท์สีแดง', TODO='รอแก้ไข', ALLOK='เคลมได้เลย', COPAYS='co-pay';
+const RED='FFFF0000', WARN_TXT='อย่าเพิ่งเคลมเคสไฮไลท์สีแดง', TODO='รอแก้ไข', ALLOK='เคลมได้เลย', COPAYS='co-pay', OVERS='Inst เกินจำนวน';
 const TH_M=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
 const thDate=d=>`${d.getDate()} ${TH_M[d.getMonth()]} ${String(d.getFullYear()+543).slice(-2)}`;
 const clone=o=>o?JSON.parse(JSON.stringify(o)):{};
@@ -881,7 +892,7 @@ function itemCol(ws){ // 12 พ.ย. 69: มีได้หลายคอลั
 function pickSheet(wb){ // ชีทที่มีคอลัมน์ itemname และมีแถวข้อมูลมากที่สุด (เหมือน combine.py)
   let best=null,n=-1;
   wb.eachSheet(ws=>{
-    if(ws.name===TODO||ws.name===COPAYS) return;
+    if(ws.name===TODO||ws.name===COPAYS||ws.name===OVERS) return;
     if(itemCol(ws)<1) return;
     let k=0; ws.eachRow((r,i)=>{ if(i>1&&cellText(r.getCell(2).value)) k++ });
     if(k>n){n=k;best=ws}
@@ -895,7 +906,7 @@ function loadXL(){
 }
 async function processFile(file){
   const wb=new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer());
-  for(const nm of [TODO,COPAYS]){ const old=wb.getWorksheet(nm); if(old) wb.removeWorksheet(old.id) } // ตรวจซ้ำ = สร้างชีท รอแก้ไข / co-pay ใหม่
+  for(const nm of [TODO,COPAYS,OVERS]){ const old=wb.getWorksheet(nm); if(old) wb.removeWorksheet(old.id) } // ตรวจซ้ำ = สร้างชีท รอแก้ไข / co-pay ใหม่
   const ws=pickSheet(wb);
   if(!ws) throw new Error('ไม่พบชีทที่มีคอลัมน์ itemname (หรือ instr.itemname) ในแถวแรก');
   const h=headerOf(ws), ci10=findCol(h,'icd10'), ci9=findCol(h,'icd9'), cit=itemCol(ws);
@@ -903,7 +914,7 @@ async function processFile(file){
   let cr=h.findIndex(x=>x&&x.startsWith('ผลตรวจ Instrument')); if(cr<1) cr=h.length; // ใช้คอลัมน์ผลเดิมถ้ามี ไม่งั้นต่อท้าย
   const ncol=cr+2, rows=[]; let lastR=1;
   const isOFC=h.some(x=>x&&hkey(x)==='authorizecode'); // ไฟล์จ่ายตรงมีคอลัมน์ Authorize Code (3 ธ.ค. 69)
-  const can=findCol(h,'an')>0?findCol(h,'an'):3;
+  const can=findCol(h,'an')>0?findCol(h,'an'):3, cq=findCol(h,'จำนวน'); // ไฟล์ ธ.ค. มีคอลัมน์ จำนวน (ไม่มี = 1 แถว 1 ชิ้น)
   const QN=new Map(); // จำนวนชิ้นต่อ AN+รหัส (1 แถว = 1 ชิ้น) ใช้ตรวจ 5608 (15 พ.ย. 69)
   ws.eachRow((row,i)=>{
     if(i===1) return;
@@ -912,7 +923,8 @@ async function processFile(file){
     if(!cellText(row.getCell(2).value)) return;
     const it=cellText(row.getCell(cit).value), m=/^\((\w+)\)/.exec(it), i9=cellText(row.getCell(ci9).value);
     const an=cellText(row.getCell(can).value), c=m?m[1]:'';
-    if(c) QN.set(an+'|'+c,(QN.get(an+'|'+c)||0)+1);
+    const qv=cq>0?+cellText(row.getCell(cq).value):NaN, q=Number.isInteger(qv)&&qv>0?qv:1;
+    if(c) QN.set(an+'|'+c,(QN.get(an+'|'+c)||0)+q);
     rows.push({i,no:a,an,c,nmI:it,it:it.replace(/^(\(\w+\)\s*)+/,''),i9,i10:cellText(row.getCell(ci10).value)}); lastR=i;
   });
   for(const r of rows){ [r.st,r.why,r.fix]=CHK.check({c:r.c,i9:CHK.codes9(r.i9),i10:r.i10,nmI:r.nmI,qn:QN.get(r.an+'|'+r.c)||1,ofc:isOFC}) }
@@ -938,17 +950,21 @@ async function processFile(file){
   const cps=rows.filter(r=>r.st==='copay'); let cw=null;
   if(cps.length){ cw=wb.addWorksheet(COPAYS); for(let k=1;k<=ncol;k++) cw.getColumn(k).width=ws.getColumn(k).width;
     copyRow(ws.getRow(1),cw.getRow(1)); cps.forEach((r,j)=>copyRow(ws.getRow(r.i),cw.getRow(j+2))); cw.views=[{state:'frozen',ySplit:1,topLeftCell:'A2'}] }
+  // ชีท Inst เกินจำนวน (Pam 3 ธ.ค. 69) = แถว Instrument ที่เบิกเกินจำนวนจ่ายสูงสุด UC (ไม่ติด C ไม่ไฮไลท์แดง ; ส่วนที่เกินถูก deny)
+  const ovs=rows.filter(r=>r.why.includes(CHK.OVER_TXT)); let ow=null;
+  if(ovs.length){ ow=wb.addWorksheet(OVERS); for(let k=1;k<=ncol;k++) ow.getColumn(k).width=ws.getColumn(k).width;
+    copyRow(ws.getRow(1),ow.getRow(1)); ovs.forEach((r,j)=>copyRow(ws.getRow(r.i),ow.getRow(j+2))); ow.views=[{state:'frozen',ySplit:1,topLeftCell:'A2'}] }
   // ชีทข้อมูลทั้งหมด: ไฮไลท์แดง + คำเตือน + เปลี่ยนชื่อ
   for(const r of bad){ const row=ws.getRow(r.i); for(let k=1;k<=ncol;k++){const c=row.getCell(k); c.style={...clone(c.style),fill:{type:'pattern',pattern:'solid',fgColor:{argb:RED}}}} }
   if(bad.length){ const c=ws.getRow(lastR+2).getCell(1); c.value=WARN_TXT; c.style={font:{bold:true,color:{argb:RED},name:h1.font&&h1.font.name||'Tahoma',size:h1.font&&h1.font.size||11}} }
   if(ws.name!==ALLOK && !wb.getWorksheet(ALLOK)) ws.name=ALLOK;
   // รอแก้ไข เป็นชีทแรกและเปิดขึ้นมาก่อน
-  nw.orderNo=Math.min(...wb.worksheets.map(w=>w.orderNo))-2; if(cw) cw.orderNo=nw.orderNo+1; // รอแก้ไข → co-pay → ชีทอื่น
+  const base=Math.min(...wb.worksheets.map(w=>w.orderNo))-3; nw.orderNo=base; if(cw) cw.orderNo=base+1; if(ow) ow.orderNo=base+2; // รอแก้ไข → co-pay → Inst เกินจำนวน → ชีทอื่น
   wb.worksheets.forEach(w=>{ w.views=(w.views&&w.views.length?w.views:[{}]).map(v=>({...v,tabSelected:false})) });
   nw.views=[{state:'frozen',ySplit:1,topLeftCell:'A2',tabSelected:true}];
   wb.views=[{...((wb.views&&wb.views[0])||{x:0,y:0,width:20000,height:12000,visibility:'visible'}),activeTab:0,firstSheet:0}];
   const buf=await wb.xlsx.writeBuffer();
-  return {rows,bad,cps,ofc:isOFC,sheet:ws.name,blob:new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
+  return {rows,bad,cps,ovs,ofc:isOFC,sheet:ws.name,blob:new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
 }
 let fcURL=null;
 function renderFC(file,res){
@@ -960,10 +976,11 @@ function renderFC(file,res){
   $('#fcOut').innerHTML=`<div class="sheet">
     ${res.bad.length?verdict('bad',`พบ ${res.bad.length} รายการที่ต้องแก้ก่อนเคลม`,`${esc(file.name)} · ${res.ofc?'สิทธิจ่ายตรง (ตรวจตามรายการกรมบัญชีกลาง) · ':''}${cases} เคส ${res.rows.length} รายการ`):verdict('ok','ไม่พบรายการติด C — เคลมได้ทั้งไฟล์',`${esc(file.name)} · ${res.ofc?'สิทธิจ่ายตรง (ตรวจตามรายการกรมบัญชีกลาง) · ':''}${cases} เคส ${res.rows.length} รายการ`)}
     <div class="sheet-body" style="display:grid;gap:16px">
-      <div class="fc-sum"><div class="c"><b>${n.C}</b>✗ ติด C</div><div class="r"><b>${n.risk}</b>⚠ เสี่ยงติด C (ไม่มี ICD-9)</div><div class="n"><b>${n.notuc}</b>— ${res.ofc?'เบิกจ่ายตรงไม่ได้':'เบิก UC ไม่ได้'}</div>${res.ofc?'':`<div class="n"><b>${n.copay}</b>— ต้อง co-pay</div>`}<div class="o"><b>${n.ok}</b>✓ ไม่ติด C</div></div>
-      <div class="fc-act"><a class="fc-btn" href="${fcURL}" download="${esc(file.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v4h16v-4"/></svg>ดาวน์โหลดไฟล์ที่จัดการชีทแล้ว</a><span class="hint">ชื่อไฟล์เดิม · ชีท รอแก้ไข (${res.bad.length} แถว)${res.cps.length?` + co-pay (${res.cps.length} แถว)`:''} + ${esc(res.sheet)} · นำไปวางแทนไฟล์เดิมในโฟลเดอร์ตรวจสอบก่อนเคลม</span></div>
+      <div class="fc-sum"><div class="c"><b>${n.C}</b>✗ ติด C</div><div class="r"><b>${n.risk}</b>⚠ เสี่ยงติด C (ไม่มี ICD-9)</div><div class="n"><b>${n.notuc}</b>— ${res.ofc?'เบิกจ่ายตรงไม่ได้':'เบิก UC ไม่ได้'}</div>${res.ofc?'':`<div class="n"><b>${n.copay}</b>— ต้อง co-pay</div><div class="n"><b>${res.ovs.length}</b>— เกินจำนวน</div>`}<div class="o"><b>${n.ok}</b>✓ ไม่ติด C</div></div>
+      <div class="fc-act"><a class="fc-btn" href="${fcURL}" download="${esc(file.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v4h16v-4"/></svg>ดาวน์โหลดไฟล์ที่จัดการชีทแล้ว</a><span class="hint">ชื่อไฟล์เดิม · ชีท รอแก้ไข (${res.bad.length} แถว)${res.cps.length?` + co-pay (${res.cps.length} แถว)`:''}${res.ovs.length?` + Inst เกินจำนวน (${res.ovs.length} แถว)`:''} + ${esc(res.sheet)} · นำไปวางแทนไฟล์เดิมในโฟลเดอร์ตรวจสอบก่อนเคลม</span></div>
       ${res.bad.length?`<div class="sec" style="margin:0"><h3>รายการที่ต้องแก้</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.bad.map(tr).join('')}</tbody></table></div></div>`:''}
       ${res.cps.length?`<div class="sec" style="margin:0"><h3>รายการที่ต้อง co-pay (ไม่ติด C — แยกไว้ในชีท co-pay)</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.cps.map(tr).join('')}</tbody></table></div></div>`:''}
+      ${res.ovs.length?`<div class="sec" style="margin:0"><h3>รายการที่เบิกเกินจำนวนจ่ายสูงสุด UC (ไม่ติด C — ส่วนที่เกินถูก deny ; แยกไว้ในชีท Inst เกินจำนวน)</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.ovs.map(tr).join('')}</tbody></table></div></div>`:''}
       <details class="more"><summary>ดูผลตรวจทุกแถว (${res.rows.length})</summary><div class="tbl-wrap" style="margin-top:8px"><table class="fc-tbl">${head}<tbody>${res.rows.map(tr).join('')}</tbody></table></div></details>
     </div></div>`;
 }
