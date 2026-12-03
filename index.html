@@ -707,6 +707,7 @@ function makeChecker(DATA){
   const INST={};
   for(const x of DATA.inst){ const m=INST[x[1]]||(INST[x[1]]={}); if(!(x[0] in m)) m[x[0]]=x }
   const UC=new Set(Object.keys(INST).filter(c=>INST[c].UC));
+  const OFC=new Set(Object.keys(INST).filter(c=>INST[c].OFC)); // ไฟล์จ่ายตรง: ใช้รายการกรมบัญชีกลาง (ว751) แทน UC (Pam 3 ธ.ค. 69) ; ตรงกับ combine.py SCHEME=OFC
   const COPAY=DATA.copay||{};
   const PR=new Map((DATA.pairs||[]).map(e=>[e.c,e]));
   const codes9=v=>String(v||'').replace(/\bI(\d{3})\b/g,'1$1').split(/[,\s]+/).map(c=>c.trim()).filter(c=>/^\d{3,4}$/.test(c)); // 9 ต.ค. พิมพ์ 1341 เป็น I341
@@ -788,25 +789,26 @@ function makeChecker(DATA){
   }
   function check(r){
     const c=r.c, S9=new Set(r.i9);
+    const SET=r.ofc?OFC:UC, SK=r.ofc?'OFC':'UC', SN=r.ofc?'จ่ายตรง (กรมบัญชีกลาง)':'UC';
     if(!c){
       if(r.nmI) return ['ok','ไม่มีรหัส Instrument (ไม่ได้อยู่ในรายการเบิกอุปกรณ์)','—'];
       if(r.i9.length||r.i10) return ['ok','เคสนี้ไม่มีรายการ Instrument','—'];
       return ['ok','ไม่มี Instrument ในเคสนี้ จึงไม่ได้จดรหัสมา','—'];
     }
     if(!INST[c]) return ['C',`${c} ไม่พบในรายการ Instrument ของทั้ง 3 สิทธิ (I02)`,'ตรวจรหัส Instrument ที่คีย์'];
-    if(!UC.has(c)){
-      const who=[['OFC','กรมบัญชีกลาง'],['SSS','ประกันสังคม']].filter(([k])=>INST[c][k]).map(x=>x[1]).join(' / ');
-      const k=COPAY[c]; // Pam 2 ธ.ค. 69: รายการ "ต้อง co-pay" → ชีท co-pay
+    if(!SET.has(c)){
+      const who=[['UC','UC'],['OFC','กรมบัญชีกลาง'],['SSS','ประกันสังคม']].filter(([k])=>INST[c][k]&&k!==SK).map(x=>x[1]).join(' / ');
+      const k=r.ofc?null:COPAY[c]; // Pam 2 ธ.ค. 69: รายการ "ต้อง co-pay" → ชีท co-pay (เฉพาะ UC)
       if(k) return ['copay',`${c} ไม่มีในรายการ UC — ต้อง co-pay`+(k.uc?` (UC มีรายการใกล้เคียง: ${k.uc})`:''),`ไม่ติด C ; ผู้ป่วยชำระ co-pay อ้างอิง ${k.pay} บาท`+(k.exc?` ; ข้อยกเว้น: ${k.exc}`:'')];
-      return ['notuc',`${c} ไม่มีในรายการ UC`+(who?` (มีเฉพาะ${who})`:''),'ไม่ติด C ; รายการนี้เบิก UC ไม่ได้'];
+      return ['notuc',`${c} ไม่มีในรายการ ${SN}`+(who?` (มีเฉพาะ${who})`:''),`ไม่ติด C ; รายการนี้เบิก ${SN} ไม่ได้`];
     }
     if(c==='7208'){ // Pam 2 พ.ย. 69: HIS ใช้รหัส 7208 แทน 7208B ; รายการที่ชื่อมี [7208A] / ระดับแรก = 7208A
       const sub=(r.nmI.includes('7208A')||r.nmI.includes('ระดับแรก'))?'7208A':'7208B';
       const [st,why,fix]=check({...r,c:sub});
       return [st,`HIS คีย์ 7208 = ${sub} ; `+why,fix];
     }
-    if(c!=='7207' && INST[c].UC[4]==null && /^\d{4}$/.test(c)){
-      const subs=[...UC].filter(k=>k.startsWith(c)&&k!==c).sort();
+    if(c!=='7207' && (INST[c][SK][4]==null||INST[c][SK][4]==='') && /^\d{4}$/.test(c)){
+      const subs=[...SET].filter(k=>k.startsWith(c)&&k!==c).sort();
       const named=subs.filter(k=>r.nmI.includes(k));
       if(named.length===1){ // HIS คีย์รหัสหัวข้อ แต่ชื่อรายการระบุรหัสย่อย เช่น "(5702) … (5702B)" (Pam 10 พ.ย. 69)
         const [st,why,fix]=check({...r,c:named[0]});
@@ -814,7 +816,7 @@ function makeChecker(DATA){
       }
       if(subs.length){
         const hint=r.nmI.includes('ระดับแรก')?` (HIS ระบุ "ระดับแรก" → ${subs[0]})`:r.nmI.includes('ระดับถัดไป')?` (HIS ระบุ "ระดับถัดไป" → ${subs[subs.length-1]})`:'';
-        return ['C',`${c} เป็นรหัสหัวข้อ ไม่มีอัตราจ่ายใน UC (I02)`,'แก้รหัสใน HIS เป็นรหัสย่อย '+subs.join(', ')+hint];
+        return ['C',`${c} เป็นรหัสหัวข้อ ไม่มีอัตราจ่ายใน ${SN} (I02)`,'แก้รหัสใน HIS เป็นรหัสย่อย '+subs.join(', ')+hint];
       }
     }
     const e=PR.get(c);
@@ -853,7 +855,7 @@ function makeChecker(DATA){
     const fix='เพิ่ม ICD-9 '+miss.map(fmtg).join(' และ ')+' ตาม op note'+(opts.length>1?' (หรือลงตามกรณีอื่นในเหตุผล)':'')+' ; ถ้าไม่ได้ทำหัตถการนี้ ทบทวนการใช้ Instrument';
     return ['C',`${c} ต้องคู่กับ ICD-9: ${need} — แถวนี้ลง ${r.i9.join(', ')} ไม่อยู่ในคู่ (I04)`,fix];
   }
-  const label=(st,why)=>st==='C'?'✗ ติด C'+((why.match(/\((I\d\d)\)/)||[])[1]?` (${why.match(/\((I\d\d)\)/)[1]})`:''):st==='risk'?'⚠ เสี่ยงติด C':st==='notuc'?'— ไม่ติด C แต่เบิก UC ไม่ได้':st==='copay'?'— ไม่ติด C แต่ต้อง co-pay':'✓ ไม่ติด C';
+  const label=(st,why)=>st==='C'?'✗ ติด C'+((why.match(/\((I\d\d)\)/)||[])[1]?` (${why.match(/\((I\d\d)\)/)[1]})`:''):st==='risk'?'⚠ เสี่ยงติด C':st==='notuc'?(why.includes('จ่ายตรง')?'— ไม่ติด C แต่เบิกจ่ายตรงไม่ได้':'— ไม่ติด C แต่เบิก UC ไม่ได้'):st==='copay'?'— ไม่ติด C แต่ต้อง co-pay':'✓ ไม่ติด C';
   return {check,codes9,label};
 }
 /*CHECK-END*/
@@ -900,6 +902,8 @@ async function processFile(file){
   if(ci10<1||ci9<1) throw new Error('ไม่พบคอลัมน์ icd10 / icd9 ในแถวแรกของชีท '+ws.name);
   let cr=h.findIndex(x=>x&&x.startsWith('ผลตรวจ Instrument')); if(cr<1) cr=h.length; // ใช้คอลัมน์ผลเดิมถ้ามี ไม่งั้นต่อท้าย
   const ncol=cr+2, rows=[]; let lastR=1;
+  const isOFC=h.some(x=>x&&hkey(x)==='authorizecode'); // ไฟล์จ่ายตรงมีคอลัมน์ Authorize Code (3 ธ.ค. 69)
+  const can=findCol(h,'an')>0?findCol(h,'an'):3;
   const QN=new Map(); // จำนวนชิ้นต่อ AN+รหัส (1 แถว = 1 ชิ้น) ใช้ตรวจ 5608 (15 พ.ย. 69)
   ws.eachRow((row,i)=>{
     if(i===1) return;
@@ -907,11 +911,10 @@ async function processFile(file){
     if(a===WARN_TXT){ row.getCell(1).value=null; return }
     if(!cellText(row.getCell(2).value)) return;
     const it=cellText(row.getCell(cit).value), m=/^\((\w+)\)/.exec(it), i9=cellText(row.getCell(ci9).value);
-    const an=cellText(row.getCell(3).value), c=m?m[1]:'';
+    const an=cellText(row.getCell(can).value), c=m?m[1]:'';
     if(c) QN.set(an+'|'+c,(QN.get(an+'|'+c)||0)+1);
     rows.push({i,no:a,an,c,nmI:it,it:it.replace(/^(\(\w+\)\s*)+/,''),i9,i10:cellText(row.getCell(ci10).value)}); lastR=i;
   });
-  const isOFC=h.some(x=>x&&hkey(x)==='authorizecode'); // ไฟล์จ่ายตรงมีคอลัมน์ Authorize Code (3 ธ.ค. 69)
   for(const r of rows){ [r.st,r.why,r.fix]=CHK.check({c:r.c,i9:CHK.codes9(r.i9),i10:r.i10,nmI:r.nmI,qn:QN.get(r.an+'|'+r.c)||1,ofc:isOFC}) }
   if(!rows.length) throw new Error('ชีท '+ws.name+' ไม่มีแถวข้อมูลผู้ป่วย (คอลัมน์ HN ว่างทุกแถว)');
   // คอลัมน์ผลตรวจ (สไตล์ต้องสร้างใหม่ทุกเซลล์ เพราะ ExcelJS ใช้ style ร่วมกันระหว่างเซลล์)
@@ -945,7 +948,7 @@ async function processFile(file){
   nw.views=[{state:'frozen',ySplit:1,topLeftCell:'A2',tabSelected:true}];
   wb.views=[{...((wb.views&&wb.views[0])||{x:0,y:0,width:20000,height:12000,visibility:'visible'}),activeTab:0,firstSheet:0}];
   const buf=await wb.xlsx.writeBuffer();
-  return {rows,bad,cps,sheet:ws.name,blob:new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
+  return {rows,bad,cps,ofc:isOFC,sheet:ws.name,blob:new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
 }
 let fcURL=null;
 function renderFC(file,res){
@@ -955,9 +958,9 @@ function renderFC(file,res){
   const tr=r=>`<tr class="st-${r.st}"><td>${esc(r.no)}</td><td class="code">${esc(r.an)}</td><td><span class="code">${esc(r.c||'—')}</span> ${esc(r.it)}</td><td class="i9">${esc(r.i9)}</td><td><b>${esc(CHK.label(r.st,r.why))}</b><br>${esc(r.why)}</td><td>${esc(r.fix)}</td></tr>`;
   const head='<thead><tr><th>ลำดับ</th><th>AN</th><th>Instrument</th><th>ICD-9 ที่ลง</th><th>ผลตรวจ / เหตุผล</th><th>วิธีแก้ไข (ข้อเสนอ)</th></tr></thead>';
   $('#fcOut').innerHTML=`<div class="sheet">
-    ${res.bad.length?verdict('bad',`พบ ${res.bad.length} รายการที่ต้องแก้ก่อนเคลม`,`${esc(file.name)} · ${cases} เคส ${res.rows.length} รายการ`):verdict('ok','ไม่พบรายการติด C — เคลมได้ทั้งไฟล์',`${esc(file.name)} · ${cases} เคส ${res.rows.length} รายการ`)}
+    ${res.bad.length?verdict('bad',`พบ ${res.bad.length} รายการที่ต้องแก้ก่อนเคลม`,`${esc(file.name)} · ${res.ofc?'สิทธิจ่ายตรง (ตรวจตามรายการกรมบัญชีกลาง) · ':''}${cases} เคส ${res.rows.length} รายการ`):verdict('ok','ไม่พบรายการติด C — เคลมได้ทั้งไฟล์',`${esc(file.name)} · ${res.ofc?'สิทธิจ่ายตรง (ตรวจตามรายการกรมบัญชีกลาง) · ':''}${cases} เคส ${res.rows.length} รายการ`)}
     <div class="sheet-body" style="display:grid;gap:16px">
-      <div class="fc-sum"><div class="c"><b>${n.C}</b>✗ ติด C</div><div class="r"><b>${n.risk}</b>⚠ เสี่ยงติด C (ไม่มี ICD-9)</div><div class="n"><b>${n.notuc}</b>— เบิก UC ไม่ได้</div><div class="n"><b>${n.copay}</b>— ต้อง co-pay</div><div class="o"><b>${n.ok}</b>✓ ไม่ติด C</div></div>
+      <div class="fc-sum"><div class="c"><b>${n.C}</b>✗ ติด C</div><div class="r"><b>${n.risk}</b>⚠ เสี่ยงติด C (ไม่มี ICD-9)</div><div class="n"><b>${n.notuc}</b>— ${res.ofc?'เบิกจ่ายตรงไม่ได้':'เบิก UC ไม่ได้'}</div>${res.ofc?'':`<div class="n"><b>${n.copay}</b>— ต้อง co-pay</div>`}<div class="o"><b>${n.ok}</b>✓ ไม่ติด C</div></div>
       <div class="fc-act"><a class="fc-btn" href="${fcURL}" download="${esc(file.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v4h16v-4"/></svg>ดาวน์โหลดไฟล์ที่จัดการชีทแล้ว</a><span class="hint">ชื่อไฟล์เดิม · ชีท รอแก้ไข (${res.bad.length} แถว)${res.cps.length?` + co-pay (${res.cps.length} แถว)`:''} + ${esc(res.sheet)} · นำไปวางแทนไฟล์เดิมในโฟลเดอร์ตรวจสอบก่อนเคลม</span></div>
       ${res.bad.length?`<div class="sec" style="margin:0"><h3>รายการที่ต้องแก้</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.bad.map(tr).join('')}</tbody></table></div></div>`:''}
       ${res.cps.length?`<div class="sec" style="margin:0"><h3>รายการที่ต้อง co-pay (ไม่ติด C — แยกไว้ในชีท co-pay)</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.cps.map(tr).join('')}</tbody></table></div></div>`:''}
