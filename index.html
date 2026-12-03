@@ -841,6 +841,7 @@ function makeChecker(DATA){
       if(h10.length) return ['ok',`${c} คู่กับ ICD-10 `+h10.join('/')+' ✓','ไม่ต้องแก้'];
     }
     if(!S9.size && !(g10.length && S10.length && !e.g10and)) return ['risk',`${c} มีกฎ สรุป ICD 9 แต่แถวนี้ไม่มี ICD-9`,'ลง ICD-9 หัตถการให้ครบแล้วตรวจอีกครั้ง'];
+    if(c==='5608'&&(S9.has('5341')||S9.has('5342'))) return ['C','5608 ใช้กับไส้เลื่อนสะดือ (5341, 5342) ไม่ได้ (I04) — แถวนี้ลง '+r.i9.join(', '),'ถ้าใช้ mesh ชนิดเมมเบรน ให้เบิก 5611 แทน 5608 ; ถ้าเป็น mesh ชนิดธรรมดา ไส้เลื่อนสะดือเบิกค่า mesh ไม่ได้ ; ถ้าเป็นไส้เลื่อนขาหนีบ แก้ ICD-9 ให้ตรงตาม op note']; // Pam 3 ธ.ค. 69: 5608 ไม่ใช้กับไส้เลื่อนสะดือ
     const need=opts.map(o=>o.map(fmtg).join(' และ ')).join(' หรือ ');
     let best=opts[0],bn=-1; for(const o of opts){const n=o.filter(g=>g.some(k=>S9.has(k))).length; if(n>bn){bn=n;best=o}} // กรณีที่ใกล้ที่สุด
     const miss=best.filter(g=>!g.some(k=>S9.has(k)));
