@@ -346,10 +346,10 @@ html{-webkit-text-size-adjust:100%}
   <section class="fcheck" id="fcheck" hidden>
     <div class="panel fc-drop" id="fcDrop">
       <h2>ตรวจไฟล์ก่อนเคลม + จัดการชีท</h2>
-      <p>เลือกไฟล์ <b>Instตรวจสอบก่อนเคลม</b> (.xlsx) ที่มีคอลัมน์ icd10, icd9 และ itemname (1 แถว = 1 Instrument) ระบบจะตรวจ Instrument ทุกแถวตามกฎ "สรุป ICD 9" แล้วให้ดาวน์โหลดไฟล์ที่จัดการชีทแล้ว:</p>
+      <p>เลือกไฟล์ <b>Instตรวจสอบก่อนเคลม</b> (.xlsx) ที่มีคอลัมน์ icd10, icd9 และ itemname (1 แถว = 1 Instrument ; เคส IPD ที่ไม่มี Instrument ใส่ได้ ปล่อย itemname ว่าง) ระบบจะตรวจ 2 อย่าง — Instrument ตามกฎ "สรุป ICD 9" และ <b>รหัส ICD-10 / ICD-9 ที่เสี่ยงถูก DENY หรือติด C (กฎ A)</b> ทุกเคส — แล้วจัดการชีทให้ บันทึกทับไฟล์เดิมได้ (Chrome / Edge) หรือดาวน์โหลด:</p>
       <ol>
-        <li>เพิ่มคอลัมน์ ผลตรวจ / เหตุผล / วิธีแก้ไข ต่อท้ายทุกแถว</li>
-        <li>ชีทแรก <b>รอแก้ไข</b> = แถวที่ติด C หรือเสี่ยงติด C</li>
+        <li>เพิ่มคอลัมน์ ผลตรวจ Instrument / เหตุผล / วิธีแก้ไข และ ผลตรวจรหัส Deny/C (กฎ A) / เหตุผล / วิธีแก้ไข ต่อท้ายทุกแถว</li>
+        <li>ชีทแรก <b>รอแก้ไข</b> = แถวที่ Instrument ติด C / เสี่ยงติด C หรือรหัสเสี่ยง Deny/C (⚠ ตรวจเพิ่ม ไม่ย้ายชีท)</li>
         <li>ชีท <b>co-pay</b> = แถวที่ใช้ Instrument ที่ไม่มีในสิทธิ UC แต่ UC มีรายการใกล้เคียง (ผู้ป่วยต้อง co-pay) — สร้างเมื่อพบเท่านั้น</li>
         <li>ชีทข้อมูลทั้งหมดเปลี่ยนชื่อเป็น <b>เคลมได้เลย</b> แถวติด C ไฮไลท์แดง + ข้อความ "อย่าเพิ่งเคลมเคสไฮไลท์สีแดง"</li>
       </ol>
@@ -856,7 +856,7 @@ function makeChecker(DATA){
     const fix='เพิ่ม ICD-9 '+miss.map(fmtg).join(' และ ')+' ตาม op note'+(opts.length>1?' (หรือลงตามกรณีอื่นในเหตุผล)':'')+' ; ถ้าไม่ได้ทำหัตถการนี้ ทบทวนการใช้ Instrument';
     return ['C',`${c} ต้องคู่กับ ICD-9: ${need} — แถวนี้ลง ${r.i9.join(', ')} ไม่อยู่ในคู่ (I04)`,fix];
   }
-  const label=(st,why)=>st==='C'?'✗ ติด C'+((why.match(/\((I\d\d)\)/)||[])[1]?` (${why.match(/\((I\d\d)\)/)[1]})`:''):st==='risk'?'⚠ เสี่ยงติด C':st==='notuc'?(why.includes('จ่ายตรง')?'— ไม่ติด C แต่เบิกจ่ายตรงไม่ได้':'— ไม่ติด C แต่เบิก UC ไม่ได้'):st==='copay'?'— ไม่ติด C แต่ต้อง co-pay':'✓ ไม่ติด C';
+  const label=(st,why)=>st==='C'?'✗ ติด C'+((why.match(/\((I\d\d)\)/)||[])[1]?` (${why.match(/\((I\d\d)\)/)[1]})`:''):st==='risk'?'⚠ เสี่ยงติด C':st==='notuc'?(why.includes('จ่ายตรง')?'— ไม่ติด C แต่เบิกจ่ายตรงไม่ได้':'— ไม่ติด C แต่เบิก UC ไม่ได้'):st==='copay'?'— ไม่ติด C แต่ต้อง co-pay':why.startsWith('เคสนี้ไม่มีรายการ Instrument')?'— ไม่มี Instrument':'✓ ไม่ติด C';
   const OVER_TXT='เกินจำนวนจ่ายสูงสุด UC'; // Pam 3 ธ.ค. 69: ตรวจจำนวน Inst ต่อ AN (เฉพาะ UC) ; ตรงกับ combine.py over_qty
   function check2(r){
     let [st,why,fix]=check(r);
@@ -868,10 +868,80 @@ function makeChecker(DATA){
     }
     return [st,why,fix];
   }
-  return {check:check2,codes9,label,OVER_TXT};
+  return {check:check2,codes9,codes10,label,OVER_TXT};
+}
+// กฎ A (Pam 4 ธ.ค. 69) — รหัสเสี่ยง DENY CR (AI IP Pre-audit) / ติด C ; ต้องตรงกับ preclaim/rule_a.py (test_web.sh ตรวจ parity)
+function makeRuleA(DATA){
+  const I9=new Map((DATA.icd9||[]).map(x=>[String(x[0]).replace('.',''),x[1]]));
+  const I10=new Map((DATA.icd10||[]).map(x=>[String(x[0]).replace('.',''),x[1]]));
+  const PASS='✓ ผ่านกฎรหัส';
+  const n10=k=>{const n=I10.get(k)||I10.get(k.slice(0,3)); return n?`${k} (${n})`:k};
+  const n9=k=>{const n=I9.get(k); return n?`${k} (${n})`:k};
+  const has=(S,pre)=>{const p=[].concat(pre); return S.filter(c=>p.some(x=>c.startsWith(x)))};
+  const J=(xs,f=n10)=>xs.map(f).join(', ');
+  function sexOf(name,sexcol){
+    const v=String(sexcol==null?'':sexcol).trim().toUpperCase();
+    if(['1','M','ช','ชาย','MALE'].includes(v)) return 'M';
+    if(['2','F','ญ','หญิง','FEMALE'].includes(v)) return 'F';
+    const t=String(name==null?'':name).trim();
+    if(['นาย','ด.ช.','เด็กชาย','พระ','สามเณร','ส.ณ.','น.ช.'].some(x=>t.startsWith(x))) return 'M';
+    if(['นาง','น.ส.','ด.ญ.','เด็กหญิง','น.ญ.'].some(x=>t.startsWith(x))) return 'F';
+    return '';
+  }
+  const FEMALE=['O','N7','N8','N90','N91','N92','N93','N94','N95','N96','N97','N98','C51','C52','C53','C54','C55','C56','C57','C58','D25','D26','D27','D28','Z32','Z33','Z34','Z35','Z36','Z37','Z39'];
+  const MALE=['N40','N41','N42','N43','N44','N45','N46','N47','N48','N49','N50','N51','C60','C61','C62','C63','D29'];
+  const DELIV=['O80','O81','O82','O83','O84','Z37'], BLOOD=['9903','9904'];
+  function rule(i10,i9,sex,los){
+    const S10=[...new Set(i10.filter(Boolean).map(c=>c.toUpperCase().replace(/\./g,'')))];
+    const S9=[...new Set(i9.filter(Boolean).map(c=>String(c).replace(/\./g,'')))];
+    const out=[], add=(code,why,fix,lv='C')=>out.push([code,lv,why,fix]);
+    let a=has(S10,'D61'), b=has(S10,['D630','D638','D64','D695','D696','D70']);
+    if(a.length&&b.length) add('CR39',`ลง ${J(a)} ร่วมกับ ${J(b)} — aplastic anaemia / pancytopenia รวมภาวะซีด เกล็ดเลือดต่ำ และเม็ดเลือดขาวต่ำไว้แล้ว (DENY CR39)`,`ตัด ${b.join(', ')} ออก (เหลือ ${a.join(', ')})`);
+    if(S10.includes('I251')&&S10.includes('I255')) add('CR45',`ลง ${n10('I251')} ร่วมกับ ${n10('I255')} (DENY CR45)`,'ตัด I251 ออก ; ลง I251 เฉพาะเมื่อมีผล CAG ยืนยัน');
+    if(S10.includes('E872')) add('CR5',`ลง ${n10('E872')} — ถูกปฏิเสธเมื่อภาวะกรดเป็นส่วนหนึ่งของโรคหลัก หรือไม่มีผล ABG ยืนยัน (DENY CR5)`,'ตัด E872 ออก เว้นแต่แพทย์ยืนยันพร้อมผล ABG');
+    const hf=has(S10,['I50','I110','I130','I132']);
+    if(S10.includes('E877')&&hf.length) add('CR8',`ลง ${n10('E877')} ร่วมกับ ${J(hf)} — ภาวะน้ำเกินเป็นส่วนหนึ่งของหัวใจล้มเหลว (DENY CR8)`,'ตัด E877 ออก');
+    a=has(S10,'R73'); b=has(S10,['E10','E11','E12','E13','E14']);
+    if(a.length&&b.length) add('811',`ลง ${J(a)} ร่วมกับรหัสเบาหวาน ${J(b)} (C 811)`,`ตัด ${a.join(', ')} ออก`);
+    a=has(S10,'N17'); b=has(S10,'N18'); const c=has(S10,'I12');
+    if(a.length&&b.length) add('812',`ลง ${J(a)} ร่วมกับ ${J(b)} (C 812)`,`ตัด ${a.join(', ')} ออก (หรือตามที่แพทย์สรุป)`);
+    if(a.length&&c.length) add('216',`ลง ${J(c)} ร่วมกับ ${J(a)} (C 216)`,`ตัด ${a.join(', ')} ออก`);
+    a=has(S10,'R56'); b=has(S10,['F10','F11','F12','F13','F14','F15','F16','F17','F18','F19']);
+    if(a.length&&b.length) add('256-2',`ลง ${J(a)} ร่วมกับ ${J(b)} (C 256-2)`,`ตัด ${a.join(', ')} ออก ; ถ้าแพทย์วินิจฉัย epilepsy ใช้ G40.x`);
+    b=has(S10,'P22');
+    if(S10.includes('P285')&&b.length) add('256-3',`ลง ${n10('P285')} ร่วมกับ ${J(b)} (C 256-3)`,'ตัด P285 ออก');
+    const dl=has(S10,DELIV);
+    if(S10.includes('Z390')&&(dl.length||S9.length)) add('214',`ลง ${n10('Z390')} ร่วมกับ`+(dl.length?` รหัสคลอด ${J(dl)}`:` หัตถการ ${J(S9,n9)}`)+' (C 214)','ตัด Z390 ออก ; ใช้รหัสคลอด / โรคที่รักษาเป็นรหัสหลัก');
+    a=has(S10,'I85'); b=has(S10,['K70','K74']);
+    if(a.length&&b.length) add('256-7',`ลง ${J(a)} ในผู้ป่วย ${J(b)} (C 256-7)`,`เปลี่ยน ${a.join(', ')} เป็น I983 (Oesophageal varices with bleeding in diseases classified elsewhere)`+(S10.includes('K922')?' ; ตัด K922 ออก':''));
+    a=has(S10,'C80'); b=has(S10,['C77','C78','C79']);
+    if(a.length&&b.length) add('256-5',`ลง ${J(a)} ร่วมกับ ${J(b)} (C 256-5)`,`ตัด ${a.join(', ')} ออก ; ใช้รหัส secondary (C77–C79)`);
+    a=has(S10,['H25','H26','H28']); b=has(S9,['131','132','133','134','135','136','137']);
+    if(a.length&&b.length&&!has(S10,'H54').length) add('203',`ผ่าตัดต้อกระจก (${J(a)} + ${J(b,n9)}) แต่ไม่มีรหัสระดับสายตา H54.x (C 203)`,'เพิ่ม H54.x ตามระดับสายตาก่อนผ่าตัด (เช่น H544 / H546)');
+    const bl=has(S9,BLOOD).length>0;
+    if(S10.includes('D62')&&!bl) add('256-1',`ลง ${n10('D62')} แต่ไม่มีหัตถการให้เลือด (C 256-1)`,'ถ้าให้เลือด เพิ่ม 9904 (Transfusion of packed cells) ; ถ้าไม่ได้ให้เลือด เปลี่ยนรหัสซีดตามแพทย์'+(S9.includes('9604')?' ; ตรวจ 9604 ว่าตั้งใจลง 9904 หรือไม่':''));
+    if(S10.includes('D630')&&!bl&&!has(S10,'D61').length) add('808',`ลง ${n10('D630')} แต่ไม่มีหัตถการให้เลือด (C 808)`,'ถ้าให้เลือด เพิ่ม 9904 (Transfusion of packed cells) ; ถ้าไม่ได้ให้เลือด ตัด D630 ออก');
+    if(S10.includes('Z302')&&!has(S9,['662','663']).length) add('217',`ลง ${n10('Z302')} แต่ไม่มีหัตถการทำหมัน 66.2x / 66.3x (C 217)`,'เปลี่ยน Z302 เป็น Z30.x ตามวิธีคุมกำเนิดที่ทำจริง (เช่น ฉีดยาคุม Z308 + 9923)');
+    if(S9.includes('9923')&&dl.length&&!has(S10,'Z30').length) add('217',`คลอด + ${n9('9923')} แต่ไม่มีรหัสคุมกำเนิด Z30.x (C 217)`,'เพิ่ม Z308 (Other contraceptive management)');
+    if(S10.includes('Z308')&&!S9.includes('9923')) add('217',`ลง ${n10('Z308')} แต่ไม่มีหัตถการคุมกำเนิด (C 217)`,'เพิ่ม 9923 (ฉีดยาคุมกำเนิด) หรือหัตถการคุมกำเนิดที่ทำจริง');
+    if(dl.length&&!has(S10,'Z30').length&&!S9.includes('9923')) add('217','คลอด แต่ไม่มีรหัสคุมกำเนิด — ถ้าได้ยาคุม/ฝังยาคุมก่อนจำหน่ายแล้วเบิก จะติด C 217','ตรวจว่าได้รับยาคุมกำเนิดก่อนจำหน่ายหรือไม่ ; ถ้าได้ เพิ่ม Z308 + 9923','warn');
+    if(S9.includes('9672')&&los!=null&&los<=4) add('807',`ลง ${n9('9672')} แต่นอนโรงพยาบาล ${los} วัน `+(los<4?'(ไม่ถึง 96 ชม.)':'(อาจไม่ถึง 96 ชม.)')+' (C 807)','ตรวจชั่วโมงใช้เครื่องช่วยหายใจ ; ถ้าน้อยกว่า 96 ชม. เปลี่ยน 9672 เป็น 9671');
+    const bad=sex==='M'?has(S10,FEMALE):sex==='F'?has(S10,MALE):[];
+    if(bad.length) add('801',`ผู้ป่วยเพศ${sex==='M'?'ชาย':'หญิง'} แต่ลง ${J(bad)} ซึ่งเป็นโรคเฉพาะเพศ${sex==='M'?'หญิง':'ชาย'} (C 801)`,'ตรวจเพศในเวชระเบียน / รหัสที่คีย์ ; ถ้าคีย์ผิดให้แก้รหัส');
+    return out;
+  }
+  const isBad=f=>f.some(x=>x[1]==='C');
+  function label(f){
+    if(!f.length) return PASS;
+    const cs=lv=>[...new Set(f.filter(x=>x[1]===lv).map(x=>x[0]))].join(', ');
+    if(isBad(f)) return '✗ เสี่ยง Deny/ติด C ('+cs('C')+')'+(cs('warn')?` ; ⚠ ตรวจเพิ่ม (${cs('warn')})`:'');
+    return '⚠ ตรวจเพิ่ม ('+cs('warn')+')';
+  }
+  const texts=f=>!f.length?[PASS,'','ไม่ต้องแก้']:[label(f),f.map(x=>x[2]).join(' ; '),f.map(x=>x[3]).join(' ; ')];
+  return {rule,sexOf,isBad,texts};
 }
 /*CHECK-END*/
-const CHK=makeChecker(DATA);
+const CHK=makeChecker(DATA), RA=makeRuleA(DATA);
 const RED='FFFF0000', WARN_TXT='อย่าเพิ่งเคลมเคสไฮไลท์สีแดง', TODO='รอแก้ไข', ALLOK='เคลมได้เลย', COPAYS='co-pay', OVERS='Inst เกินจำนวน';
 const TH_M=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
 const thDate=d=>`${d.getDate()} ${TH_M[d.getMonth()]} ${String(d.getFullYear()+543).slice(-2)}`;
@@ -913,10 +983,16 @@ async function processFile(file){
   const h=headerOf(ws), ci10=findCol(h,'icd10'), ci9=findCol(h,'icd9'), cit=itemCol(ws);
   if(ci10<1||ci9<1) throw new Error('ไม่พบคอลัมน์ icd10 / icd9 ในแถวแรกของชีท '+ws.name);
   let cr=h.findIndex(x=>x&&x.startsWith('ผลตรวจ Instrument')); if(cr<1) cr=h.length; // ใช้คอลัมน์ผลเดิมถ้ามี ไม่งั้นต่อท้าย
-  const ncol=cr+2, rows=[]; let lastR=1;
+  let ca=h.findIndex(x=>x&&x.startsWith('ผลตรวจรหัส Deny/C')); if(ca<1) ca=Math.max(h.length,cr+3); // คอลัมน์กฎ A: ใช้ของเดิมถ้ามี ไม่งั้นต่อท้าย (ไม่ทับคอลัมน์ที่คนพิมพ์)
+  const ncol=Math.max(cr+2,ca+2), rows=[]; let lastR=1;
   const isOFC=h.some(x=>x&&hkey(x)==='authorizecode'); // ไฟล์จ่ายตรงมีคอลัมน์ Authorize Code (3 ธ.ค. 69)
   const can=findCol(h,'an')>0?findCol(h,'an'):3, cq=findCol(h,'จำนวน'); // ไฟล์ ธ.ค. มีคอลัมน์ จำนวน (ไม่มี = 1 แถว 1 ชิ้น)
   const QN=new Map(); // จำนวนชิ้นต่อ AN+รหัส (1 แถว = 1 ชิ้น) ใช้ตรวจ 5608 (15 พ.ย. 69)
+  // กฎ A (Pam 4 ธ.ค. 69): ชื่อ (เพศจากคำนำหน้า), วันที่รับตัว/จำหน่าย (จำนวนวันนอน), คอลัมน์เพศถ้ามี
+  const fc=(...ns)=>{for(const n of ns){const i=findCol(h,n); if(i>0) return i} return -1};
+  const cnm=fc('ชื่อผู้ป่วย','ชื่อ','ชื่อ-สกุล'), cad=fc('วันที่รับตัว','วันที่รับเข้า','regdate'), cdc=fc('วันที่จำหน่าย','dchdate'), csx=fc('เพศ','sex');
+  const dayOf=v=>{ if(v instanceof Date) return Date.UTC(v.getUTCFullYear(),v.getUTCMonth(),v.getUTCDate())/864e5;
+    const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(cellText(v)); return m?Date.UTC(+m[3],+m[2]-1,+m[1])/864e5:null };
   ws.eachRow((row,i)=>{
     if(i===1) return;
     const a=cellText(row.getCell(1).value);
@@ -926,7 +1002,9 @@ async function processFile(file){
     const an=cellText(row.getCell(can).value), c=m?m[1]:'';
     const qv=cq>0?+cellText(row.getCell(cq).value):NaN, q=Number.isInteger(qv)&&qv>0?qv:1;
     if(c) QN.set(an+'|'+c,(QN.get(an+'|'+c)||0)+q);
-    rows.push({i,no:a,an,c,nmI:it,it:it.replace(/^(\(\w+\)\s*)+/,''),i9,i10:cellText(row.getCell(ci10).value)}); lastR=i;
+    const d1=cad>0?dayOf(row.getCell(cad).value):null, d2=cdc>0?dayOf(row.getCell(cdc).value):null;
+    const ra=isOFC?[]:RA.rule(CHK.codes10(cellText(row.getCell(ci10).value)),CHK.codes9(i9),RA.sexOf(cnm>0?cellText(row.getCell(cnm).value):'',csx>0?cellText(row.getCell(csx).value):''),d1!=null&&d2!=null?Math.round(d2-d1):null);
+    rows.push({i,no:a,an,c,nmI:it,it:it.replace(/^(\(\w+\)\s*)+/,''),i9,i10:cellText(row.getCell(ci10).value),ra,rab:RA.isBad(ra)}); lastR=i;
   });
   for(const r of rows){ [r.st,r.why,r.fix]=CHK.check({c:r.c,i9:CHK.codes9(r.i9),i10:r.i10,nmI:r.nmI,qn:QN.get(r.an+'|'+r.c)||1,ofc:isOFC}) }
   if(!rows.length) throw new Error('ชีท '+ws.name+' ไม่มีแถวข้อมูลผู้ป่วย (คอลัมน์ HN ว่างทุกแถว)');
@@ -937,12 +1015,18 @@ async function processFile(file){
     c.style={font:{...clone(h1.font),bold:true},fill:{type:'pattern',pattern:'solid',fgColor:{argb:'FFFFF2CC'}},alignment:{wrapText:true,vertical:'top'}};
   });
   [22,60,45].forEach((w,k)=>{const col=ws.getColumn(cr+k); if(!col.width||col.width<w) col.width=w});
+  [`ผลตรวจรหัส Deny/C (กฎ A ณ ${thDate(new Date())})`,'เหตุผล (กฎ A)','วิธีแก้ไข (กฎ A)'].forEach((t,k)=>{
+    const c=ws.getRow(1).getCell(ca+k); c.value=t;
+    c.style={font:{...clone(h1.font),bold:true},fill:{type:'pattern',pattern:'solid',fgColor:{argb:'FFFFF2CC'}},alignment:{wrapText:true,vertical:'top'}};
+  });
+  [24,60,45].forEach((w,k)=>{const col=ws.getColumn(ca+k); if(!col.width||col.width<w) col.width=w});
   for(const r of rows){
     const row=ws.getRow(r.i), f=clone(row.getCell(1).font);
     [CHK.label(r.st,r.why),r.why,r.fix].forEach((t,k)=>{const c=row.getCell(cr+k); c.value=t; c.style={font:f,alignment:{wrapText:true,vertical:'top'}}});
+    RA.texts(r.ra).forEach((t,k)=>{const c=row.getCell(ca+k); c.value=t; c.style={font:clone(f),alignment:{wrapText:true,vertical:'top'}}});
   }
   // ชีท รอแก้ไข = หัวตาราง + แถวติด C / เสี่ยงติด C (คัดลอกค่าและสไตล์ ก่อนไฮไลท์แดง)
-  const bad=rows.filter(r=>r.st==='C'||r.st==='risk');
+  const bad=rows.filter(r=>r.st==='C'||r.st==='risk'||r.rab); // Pam 4 ธ.ค. 69: ผิดกฎ A ไป รอแก้ไข ด้วย
   const nw=wb.addWorksheet(TODO);
   for(let k=1;k<=ncol;k++) nw.getColumn(k).width=ws.getColumn(k).width;
   const copyRow=(src,dst)=>{ for(let k=1;k<=ncol;k++){const s=src.getCell(k),d=dst.getCell(k); d.value=s.value; d.style=clone(s.style)} if(src.height) dst.height=src.height };
@@ -970,34 +1054,56 @@ async function processFile(file){
 let fcURL=null;
 function renderFC(file,res){
   const n={C:0,risk:0,notuc:0,copay:0,ok:0}; res.rows.forEach(r=>n[r.st]++);
+  const raCases=new Set(res.rows.filter(r=>r.rab).map(r=>r.an)).size, raWarn=new Set(res.rows.filter(r=>r.ra.length&&!r.rab).map(r=>r.an)).size;
+  const noInst=new Set(res.rows.filter(r=>!r.c).map(r=>r.an)).size;
   const cases=new Set(res.rows.map(r=>r.an)).size;
   if(fcURL) URL.revokeObjectURL(fcURL); fcURL=URL.createObjectURL(res.blob);
-  const tr=r=>`<tr class="st-${r.st}"><td>${esc(r.no)}</td><td class="code">${esc(r.an)}</td><td><span class="code">${esc(r.c||'—')}</span> ${esc(r.it)}</td><td class="i9">${esc(r.i9)}</td><td><b>${esc(CHK.label(r.st,r.why))}</b><br>${esc(r.why)}</td><td>${esc(r.fix)}</td></tr>`;
-  const head='<thead><tr><th>ลำดับ</th><th>AN</th><th>Instrument</th><th>ICD-9 ที่ลง</th><th>ผลตรวจ / เหตุผล</th><th>วิธีแก้ไข (ข้อเสนอ)</th></tr></thead>';
+  const raT=r=>{const t=RA.texts(r.ra); return r.ra.length?`<b>${esc(t[0])}</b><br>${esc(t[1])}<br><i>${esc(t[2])}</i>`:esc(t[0])};
+  const tr=r=>`<tr class="st-${r.rab&&r.st!=='C'&&r.st!=='risk'?'C':r.st}"><td>${esc(r.no)}</td><td class="code">${esc(r.an)}</td><td><span class="code">${esc(r.c||'—')}</span> ${esc(r.it)}</td><td class="i9">${esc(r.i9)}</td><td><b>${esc(CHK.label(r.st,r.why))}</b><br>${esc(r.why)}</td><td>${esc(r.fix)}</td><td>${raT(r)}</td></tr>`;
+  const head='<thead><tr><th>ลำดับ</th><th>AN</th><th>Instrument</th><th>ICD-9 ที่ลง</th><th>ผลตรวจ Instrument / เหตุผล</th><th>วิธีแก้ไข (ข้อเสนอ)</th><th>ผลตรวจรหัส Deny/C (กฎ A)</th></tr></thead>';
   $('#fcOut').innerHTML=`<div class="sheet">
     ${res.bad.length?verdict('bad',`พบ ${res.bad.length} รายการที่ต้องแก้ก่อนเคลม`,`${esc(file.name)} · ${res.ofc?'สิทธิจ่ายตรง (ตรวจตามรายการกรมบัญชีกลาง) · ':''}${cases} เคส ${res.rows.length} รายการ`):verdict('ok','ไม่พบรายการติด C — เคลมได้ทั้งไฟล์',`${esc(file.name)} · ${res.ofc?'สิทธิจ่ายตรง (ตรวจตามรายการกรมบัญชีกลาง) · ':''}${cases} เคส ${res.rows.length} รายการ`)}
     <div class="sheet-body" style="display:grid;gap:16px">
-      <div class="fc-sum"><div class="c"><b>${n.C}</b>✗ ติด C</div><div class="r"><b>${n.risk}</b>⚠ เสี่ยงติด C (ไม่มี ICD-9)</div><div class="n"><b>${n.notuc}</b>— ${res.ofc?'เบิกจ่ายตรงไม่ได้':'เบิก UC ไม่ได้'}</div>${res.ofc?'':`<div class="n"><b>${n.copay}</b>— ต้อง co-pay</div><div class="n"><b>${res.ovs.length}</b>— เกินจำนวน</div>`}<div class="o"><b>${n.ok}</b>✓ ไม่ติด C</div></div>
-      <div class="fc-act"><a class="fc-btn" href="${fcURL}" download="${esc(file.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v4h16v-4"/></svg>ดาวน์โหลดไฟล์ที่จัดการชีทแล้ว</a><span class="hint">ชื่อไฟล์เดิม · ชีท รอแก้ไข (${res.bad.length} แถว)${res.cps.length?` + co-pay (${res.cps.length} แถว)`:''}${res.ovs.length?` + Inst เกินจำนวน (${res.ovs.length} แถว)`:''} + ${esc(res.sheet)} · นำไปวางแทนไฟล์เดิมในโฟลเดอร์ตรวจสอบก่อนเคลม</span></div>
+      <div class="fc-sum"><div class="c"><b>${n.C}</b>✗ ติด C</div><div class="r"><b>${n.risk}</b>⚠ เสี่ยงติด C (ไม่มี ICD-9)</div><div class="n"><b>${n.notuc}</b>— ${res.ofc?'เบิกจ่ายตรงไม่ได้':'เบิก UC ไม่ได้'}</div>${res.ofc?'':`<div class="n"><b>${n.copay}</b>— ต้อง co-pay</div><div class="n"><b>${res.ovs.length}</b>— เกินจำนวน</div>`}<div class="o"><b>${n.ok}</b>✓ ไม่ติด C</div><div class="c"><b>${raCases}</b>✗ รหัสเสี่ยง Deny/C (เคส)</div><div class="n"><b>${raWarn}</b>⚠ ตรวจเพิ่ม (เคส)</div><div class="n"><b>${noInst}</b>เคสไม่มี Instrument</div></div>
+      <div class="fc-act">${fcHandle?`<button type="button" class="fc-btn" id="fcSave"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h8V4M8 20v-6h8v6"/></svg>บันทึกทับไฟล์เดิม</button><span class="hint" id="fcSaveMsg">เขียนทับไฟล์ ${esc(file.name)} ที่เลือกมา (ปิดไฟล์ใน Excel ก่อน)</span></div><div class="fc-act">`:''}<a class="fc-btn" href="${fcURL}" download="${esc(file.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v4h16v-4"/></svg>ดาวน์โหลดไฟล์ที่จัดการชีทแล้ว</a><span class="hint">ชื่อไฟล์เดิม · ชีท รอแก้ไข (${res.bad.length} แถว)${res.cps.length?` + co-pay (${res.cps.length} แถว)`:''}${res.ovs.length?` + Inst เกินจำนวน (${res.ovs.length} แถว)`:''} + ${esc(res.sheet)} · นำไปวางแทนไฟล์เดิมในโฟลเดอร์ตรวจสอบก่อนเคลม</span></div>
       ${res.bad.length?`<div class="sec" style="margin:0"><h3>รายการที่ต้องแก้</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.bad.map(tr).join('')}</tbody></table></div></div>`:''}
       ${res.cps.length?`<div class="sec" style="margin:0"><h3>รายการที่ต้อง co-pay (ไม่ติด C — แยกไว้ในชีท co-pay)</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.cps.map(tr).join('')}</tbody></table></div></div>`:''}
       ${res.ovs.length?`<div class="sec" style="margin:0"><h3>รายการที่เบิกเกินจำนวนจ่ายสูงสุด UC (ไม่ติด C — ส่วนที่เกินถูก deny ; แยกไว้ในชีท Inst เกินจำนวน)</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.ovs.map(tr).join('')}</tbody></table></div></div>`:''}
       <details class="more"><summary>ดูผลตรวจทุกแถว (${res.rows.length})</summary><div class="tbl-wrap" style="margin-top:8px"><table class="fc-tbl">${head}<tbody>${res.rows.map(tr).join('')}</tbody></table></div></details>
     </div></div>`;
 }
-async function onFile(file){
+let fcHandle=null; // ไฟล์ที่เลือกผ่าน File System Access API (Chrome/Edge) → บันทึกทับไฟล์เดิมได้ (Pam 4 ธ.ค. 69)
+async function onFile(file,handle){
   if(!file) return;
+  fcHandle=handle||null;
   if(!/\.xlsx$/i.test(file.name)){ $('#fcOut').innerHTML=`<div class="sheet">${verdict('bad','รองรับเฉพาะไฟล์ .xlsx','ถ้าเป็น .xls ให้เปิดใน Excel แล้ว Save As เป็น .xlsx ก่อน')}</div>`; return }
   $('#fcOut').innerHTML=`<div class="sheet">${verdict('warn','กำลังตรวจ '+esc(file.name)+' …','')}</div>`;
-  try{ await loadXL(); renderFC(file,await processFile(file)) }
+  try{ await loadXL(); const res=await processFile(file); renderFC(file,res);
+    const sb=$('#fcSave'); if(sb) sb.addEventListener('click',async()=>{
+      const msg=$('#fcSaveMsg');
+      try{ if((await fcHandle.queryPermission({mode:'readwrite'}))!=='granted' && (await fcHandle.requestPermission({mode:'readwrite'}))!=='granted') throw new Error('ไม่ได้รับอนุญาตให้เขียนไฟล์');
+        const w=await fcHandle.createWritable(); await w.write(res.blob); await w.close();
+        msg.textContent='✓ บันทึกทับ '+file.name+' แล้ว ('+new Date().toLocaleTimeString('th-TH')+')'; sb.disabled=true }
+      catch(e){ console.error(e); msg.textContent='บันทึกทับไม่สำเร็จ: '+(e.message||e)+' — ใช้ปุ่มดาวน์โหลดแทน' }
+    });
+  }
   catch(err){ console.error(err); $('#fcOut').innerHTML=`<div class="sheet">${verdict('bad','ตรวจไฟล์ไม่สำเร็จ',esc(err.message||String(err)))}</div>` }
 }
 $('#fcSrc').textContent=DATA.pairs_src||'ไฟล์จับคู่ Instrument กับ ICD-9';
 $('#fcFile').addEventListener('change',e=>{onFile(e.target.files[0]); e.target.value=''});
+if(window.showOpenFilePicker) $('#fcFile').closest('label').addEventListener('click',async e=>{ // Chrome/Edge: เลือกไฟล์แบบที่บันทึกทับได้
+  e.preventDefault();
+  try{ const [h]=await showOpenFilePicker({types:[{description:'Excel',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]}); onFile(await h.getFile(),h) }
+  catch(err){ if(err.name!=='AbortError') console.error(err) }
+});
 const drop=$('#fcDrop');
 ['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
 ['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
-drop.addEventListener('drop',e=>onFile(e.dataTransfer.files[0]));
+drop.addEventListener('drop',async e=>{
+  const it=e.dataTransfer.items&&e.dataTransfer.items[0], f=e.dataTransfer.files[0];
+  let h=null; try{ if(it&&it.getAsFileSystemHandle) h=await it.getAsFileSystemHandle() }catch(_){}
+  onFile(f, h&&h.kind==='file'?h:null);
+});
 
 /* ---------- events ---------- */
 let t1,t2;
