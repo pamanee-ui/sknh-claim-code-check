@@ -916,6 +916,12 @@ function makeRuleA(DATA){
     if(a.length&&b.length) add('256-7',`ลง ${J(a)} ในผู้ป่วย ${J(b)} (C 256-7)`,`เปลี่ยน ${a.join(', ')} เป็น I983 (Oesophageal varices with bleeding in diseases classified elsewhere)`+(S10.includes('K922')?' ; ตัด K922 ออก':''));
     a=has(S10,'C80'); b=has(S10,['C77','C78','C79']);
     if(a.length&&b.length) add('256-5',`ลง ${J(a)} ร่วมกับ ${J(b)} (C 256-5)`,`ตัด ${a.join(', ')} ออก ; ใช้รหัส secondary (C77–C79)`);
+    a=has(S10,'M726');
+    if(a.length){
+      if(!has(S9,['8622','841','8314']).length) add('M726',`ลง ${J(a)} แต่ไม่มีหัตถการ 8622 (Excisional debridement of wound, infection, or burn), 8410–8419 (Amputation of lower limb) หรือ 8314 (Fasciotomy)`,'เพิ่ม ICD-9 ตาม op note: 8622 / 8410–8419 / 8314 ; ถ้าไม่ได้ทำหัตถการ ทบทวนการวินิจฉัย M726 กับแพทย์');
+      b=has(S10,['L02','L03']);
+      if(b.length) add('M726',`ลง ${J(a)} ร่วมกับ ${J(b)} — ห้ามลง L02/L03 ในตำแหน่งเดียวกันซ้ำ`,`ถ้าเป็นตำแหน่งเดียวกัน ตัด ${b.join(', ')} ออก ; ถ้าคนละตำแหน่ง คงไว้ได้`);
+    }
     a=has(S10,['H25','H26','H28']); b=has(S9,['131','132','133','134','135','136','137']);
     if(a.length&&b.length&&!has(S10,'H54').length) add('203',`ผ่าตัดต้อกระจก (${J(a)} + ${J(b,n9)}) แต่ไม่มีรหัสระดับสายตา H54.x (C 203)`,'เพิ่ม H54.x ตามระดับสายตาก่อนผ่าตัด (เช่น H544 / H546)');
     const bl=has(S9,BLOOD).length>0;
