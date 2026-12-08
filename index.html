@@ -915,7 +915,8 @@ function makeRuleA(DATA){
     a=has(S10,'I85'); b=has(S10,['K70','K74']);
     if(a.length&&b.length) add('256-7',`ลง ${J(a)} ในผู้ป่วย ${J(b)} (C 256-7)`,`เปลี่ยน ${a.join(', ')} เป็น I983 (Oesophageal varices with bleeding in diseases classified elsewhere)`+(S10.includes('K922')?' ; ตัด K922 ออก':''));
     a=has(S10,'C80'); b=has(S10,['C77','C78','C79']);
-    if(a.length&&b.length) add('256-5',`ลง ${J(a)} ร่วมกับ ${J(b)} (C 256-5)`,`ตัด ${a.join(', ')} ออก ; ใช้รหัส secondary (C77–C79)`);
+    if(a.length&&b.length){ if(S10[0].startsWith('C80')) add('256-5',`ลง ${J(a)} เป็นรหัสโรคหลัก (PDx) ทั้งที่ทราบตำแหน่งแพร่กระจาย ${J(b)} (C 256-5)`,`ตัด ${a.join(', ')} ออก ; ใช้ตำแหน่งที่แพร่กระจาย/รักษาอยู่ (C77–C79) เป็น PDx`);
+      else add('256-5',`ลง ${J(a)} ร่วมกับ ${J(b)} — ติด C เฉพาะเมื่อ C80 เป็นรหัสโรคหลัก (PDx) (C 256-5)`,`ตรวจ PDx ในชาร์ต: ถ้า ${a.join(', ')} เป็น PDx ให้ตัดออกและใช้ C77–C79 เป็น PDx ; ถ้าเป็นรหัสรอง เคลมได้`,'warn'); }
     a=has(S10,'M726');
     if(a.length){
       if(!has(S9,['8622','841','8314']).length) add('M726',`ลง ${J(a)} แต่ไม่มีหัตถการ 8622 (Excisional debridement of wound, infection, or burn), 8410–8419 (Amputation of lower limb) หรือ 8314 (Fasciotomy)`,'เพิ่ม ICD-9 ตาม op note: 8622 / 8410–8419 / 8314 ; ถ้าไม่ได้ทำหัตถการ ทบทวนการวินิจฉัย M726 กับแพทย์');
