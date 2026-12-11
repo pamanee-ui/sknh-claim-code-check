@@ -346,10 +346,10 @@ html{-webkit-text-size-adjust:100%}
   <section class="fcheck" id="fcheck" hidden>
     <div class="panel fc-drop" id="fcDrop">
       <h2>ตรวจไฟล์ก่อนเคลม + จัดการชีท</h2>
-      <p>เลือกไฟล์ <b>Instตรวจสอบก่อนเคลม</b> (.xlsx) ที่มีคอลัมน์ icd10, icd9 และ itemname (1 แถว = 1 Instrument ; เคส IPD ที่ไม่มี Instrument ใส่ได้ ปล่อย itemname ว่าง) ระบบจะตรวจ 2 อย่าง — Instrument ตามกฎ "สรุป ICD 9" และ <b>รหัส ICD-10 / ICD-9 ที่เสี่ยงถูก DENY หรือติด C (กฎ A)</b> ทุกเคส — แล้วจัดการชีทให้ บันทึกทับไฟล์เดิมได้ (Chrome / Edge) หรือดาวน์โหลด:</p>
+      <p>เลือกไฟล์ <b>Instตรวจสอบก่อนเคลม</b> (.xlsx) ที่มีคอลัมน์ icd10, icd9 และ itemname (1 แถว = 1 Instrument ; เคส IPD ที่ไม่มี Instrument ใส่ได้ ปล่อย itemname ว่าง) ระบบจะตรวจ 2 อย่าง — Instrument ตามกฎ "สรุป ICD 9" และ <b>ความสัมพันธ์ของรหัส ICD10 และ ICD9</b> (รหัสที่เสี่ยงถูก DENY หรือติด C) ทุกเคส — แล้วจัดการชีทให้ บันทึกทับไฟล์เดิมได้ (Chrome / Edge) หรือดาวน์โหลด:</p>
       <ol>
-        <li>เพิ่มคอลัมน์ ผลตรวจ Instrument / เหตุผล / วิธีแก้ไข และ ผลตรวจรหัส Deny/C (กฎ A) / เหตุผล / วิธีแก้ไข ต่อท้ายทุกแถว</li>
-        <li>ชีทแรก <b>รอแก้ไข</b> = แถวที่ Instrument ติด C / เสี่ยงติด C หรือรหัสเสี่ยง Deny/C (⚠ ตรวจเพิ่ม ไม่ย้ายชีท)</li>
+        <li>เพิ่มคอลัมน์ ผลตรวจ Instrument / เหตุผล / วิธีแก้ไข และ ผลตรวจความสัมพันธ์ของรหัส ICD10 และ ICD9 / เหตุผล / วิธีแก้ไข ต่อท้ายทุกแถว</li>
+        <li>ชีทแรก <b>รอแก้ไข</b> = ด้านบน: แถว Instrument ติด C / เสี่ยงติด C (ถ้าเคสผ่านความสัมพันธ์ของรหัส ICD10 และ ICD9 ช่องนั้นเว้นว่าง) ; ด้านล่าง: เคสที่ผิดความสัมพันธ์ของรหัส ICD10 และ ICD9 แต่ Instrument ไม่ติด C — เคสละ 1 แถว ไม่แสดงเรื่อง Instrument (⚠ ตรวจเพิ่ม ไม่ย้ายชีท)</li>
         <li>ชีท <b>co-pay</b> = แถวที่ใช้ Instrument ที่ไม่มีในสิทธิ UC แต่ UC มีรายการใกล้เคียง (ผู้ป่วยต้อง co-pay) — สร้างเมื่อพบเท่านั้น</li>
         <li>ชีทข้อมูลทั้งหมดเปลี่ยนชื่อเป็น <b>เคลมได้เลย</b> แถวติด C ไฮไลท์แดง + ข้อความ "อย่าเพิ่งเคลมเคสไฮไลท์สีแดง"</li>
       </ol>
@@ -989,7 +989,7 @@ async function processFile(file){
   const h=headerOf(ws), ci10=findCol(h,'icd10'), ci9=findCol(h,'icd9'), cit=itemCol(ws);
   if(ci10<1||ci9<1) throw new Error('ไม่พบคอลัมน์ icd10 / icd9 ในแถวแรกของชีท '+ws.name);
   let cr=h.findIndex(x=>x&&x.startsWith('ผลตรวจ Instrument')); if(cr<1) cr=h.length; // ใช้คอลัมน์ผลเดิมถ้ามี ไม่งั้นต่อท้าย
-  let ca=h.findIndex(x=>x&&x.startsWith('ผลตรวจรหัส Deny/C')); if(ca<1) ca=Math.max(h.length,cr+3); // คอลัมน์กฎ A: ใช้ของเดิมถ้ามี ไม่งั้นต่อท้าย (ไม่ทับคอลัมน์ที่คนพิมพ์)
+  let ca=h.findIndex(x=>x&&(x.startsWith('ผลตรวจรหัส Deny/C')||x.startsWith('ผลตรวจความสัมพันธ์'))); if(ca<1) ca=Math.max(h.length,cr+3); // คอลัมน์กฎ A: ใช้ของเดิมถ้ามี ไม่งั้นต่อท้าย (ไม่ทับคอลัมน์ที่คนพิมพ์)
   const ncol=Math.max(cr+2,ca+2), rows=[]; let lastR=1;
   const isOFC=h.some(x=>x&&hkey(x)==='authorizecode'); // ไฟล์จ่ายตรงมีคอลัมน์ Authorize Code (3 ธ.ค. 69)
   const can=findCol(h,'an')>0?findCol(h,'an'):3, cq=findCol(h,'จำนวน'); // ไฟล์ ธ.ค. มีคอลัมน์ จำนวน (ไม่มี = 1 แถว 1 ชิ้น)
@@ -1021,7 +1021,7 @@ async function processFile(file){
     c.style={font:{...clone(h1.font),bold:true},fill:{type:'pattern',pattern:'solid',fgColor:{argb:'FFFFF2CC'}},alignment:{wrapText:true,vertical:'top'}};
   });
   [22,60,45].forEach((w,k)=>{const col=ws.getColumn(cr+k); if(!col.width||col.width<w) col.width=w});
-  [`ผลตรวจรหัส Deny/C (กฎ A ณ ${thDate(new Date())})`,'เหตุผล (กฎ A)','วิธีแก้ไข (กฎ A)'].forEach((t,k)=>{
+  [`ผลตรวจความสัมพันธ์ของรหัส ICD10 และ ICD9 (ณ ${thDate(new Date())})`,'เหตุผล (ความสัมพันธ์ของรหัส ICD10 และ ICD9)','วิธีแก้ไข (ความสัมพันธ์ของรหัส ICD10 และ ICD9)'].forEach((t,k)=>{
     const c=ws.getRow(1).getCell(ca+k); c.value=t;
     c.style={font:{...clone(h1.font),bold:true},fill:{type:'pattern',pattern:'solid',fgColor:{argb:'FFFFF2CC'}},alignment:{wrapText:true,vertical:'top'}};
   });
@@ -1032,11 +1032,18 @@ async function processFile(file){
     RA.texts(r.ra).forEach((t,k)=>{const c=row.getCell(ca+k); c.value=t; c.style={font:clone(f),alignment:{wrapText:true,vertical:'top'}}});
   }
   // ชีท รอแก้ไข = หัวตาราง + แถวติด C / เสี่ยงติด C (คัดลอกค่าและสไตล์ ก่อนไฮไลท์แดง)
-  const bad=rows.filter(r=>r.st==='C'||r.st==='risk'||r.rab); // Pam 4 ธ.ค. 69: ผิดกฎ A ไป รอแก้ไข ด้วย
+  const bad=rows.filter(r=>r.st==='C'||r.st==='risk'||r.rab); // = แถวแดงใน เคลมได้เลย
+  // รอแก้ไข (Pam 11 ธ.ค. 69, ตรงกับ preclaim/wr_day.py) — ไม่ให้นักเวชสับสน:
+  //  บน = แถว Instrument ติด C/เสี่ยง ; เคสที่ผ่านความสัมพันธ์ ICD10-ICD9 → เว้นว่าง 3 คอลัมน์นั้น
+  //  ล่าง = เคสที่ผิดความสัมพันธ์ ICD10-ICD9 แต่ไม่มีแถว Instrument ติด C → 1 แถว/เคส เว้นว่าง itemname/จำนวน/ผลตรวจ Instrument
+  const anBad=new Set(rows.filter(r=>r.rab).map(r=>r.an)), instBad=rows.filter(r=>r.st==='C'||r.st==='risk'), anInst=new Set(instBad.map(r=>r.an));
+  const seenRA=new Set(), raBot=rows.filter(r=>anBad.has(r.an)&&!anInst.has(r.an)&&!seenRA.has(r.an)&&seenRA.add(r.an));
+  const instBlank=[cit,cq,cr,cr+1,cr+2].filter(k=>k>0);
+  const todo=[...instBad.map(r=>({r,blank:anBad.has(r.an)?[]:[ca,ca+1,ca+2]})),...raBot.map(r=>({r,blank:instBlank}))];
   const nw=wb.addWorksheet(TODO);
   for(let k=1;k<=ncol;k++) nw.getColumn(k).width=ws.getColumn(k).width;
-  const copyRow=(src,dst)=>{ for(let k=1;k<=ncol;k++){const s=src.getCell(k),d=dst.getCell(k); d.value=s.value; d.style=clone(s.style)} if(src.height) dst.height=src.height };
-  copyRow(ws.getRow(1),nw.getRow(1)); bad.forEach((r,j)=>copyRow(ws.getRow(r.i),nw.getRow(j+2)));
+  const copyRow=(src,dst,blank=[])=>{ for(let k=1;k<=ncol;k++){const s=src.getCell(k),d=dst.getCell(k); d.value=blank.includes(k)?null:s.value; d.style=clone(s.style)} if(src.height) dst.height=src.height };
+  copyRow(ws.getRow(1),nw.getRow(1)); todo.forEach((x,j)=>copyRow(ws.getRow(x.r.i),nw.getRow(j+2),x.blank));
   // ชีท co-pay (Pam 2 ธ.ค. 69) = หัวตาราง + แถว Instrument ที่ต้อง co-pay (ไม่ไฮไลท์แดง เพราะไม่ติด C)
   const cps=rows.filter(r=>r.st==='copay'); let cw=null;
   if(cps.length){ cw=wb.addWorksheet(COPAYS); for(let k=1;k<=ncol;k++) cw.getColumn(k).width=ws.getColumn(k).width;
@@ -1055,7 +1062,7 @@ async function processFile(file){
   nw.views=[{state:'frozen',ySplit:1,topLeftCell:'A2',tabSelected:true}];
   wb.views=[{...((wb.views&&wb.views[0])||{x:0,y:0,width:20000,height:12000,visibility:'visible'}),activeTab:0,firstSheet:0}];
   const buf=await wb.xlsx.writeBuffer();
-  return {rows,bad,cps,ovs,ofc:isOFC,sheet:ws.name,blob:new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
+  return {rows,bad,todo,cps,ovs,ofc:isOFC,sheet:ws.name,blob:new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
 }
 let fcURL=null;
 function renderFC(file,res){
@@ -1066,13 +1073,13 @@ function renderFC(file,res){
   if(fcURL) URL.revokeObjectURL(fcURL); fcURL=URL.createObjectURL(res.blob);
   const raT=r=>{const t=RA.texts(r.ra); return r.ra.length?`<b>${esc(t[0])}</b><br>${esc(t[1])}<br><i>${esc(t[2])}</i>`:esc(t[0])};
   const tr=r=>`<tr class="st-${r.rab&&r.st!=='C'&&r.st!=='risk'?'C':r.st}"><td>${esc(r.no)}</td><td class="code">${esc(r.an)}</td><td><span class="code">${esc(r.c||'—')}</span> ${esc(r.it)}</td><td class="i9">${esc(r.i9)}</td><td><b>${esc(CHK.label(r.st,r.why))}</b><br>${esc(r.why)}</td><td>${esc(r.fix)}</td><td>${raT(r)}</td></tr>`;
-  const head='<thead><tr><th>ลำดับ</th><th>AN</th><th>Instrument</th><th>ICD-9 ที่ลง</th><th>ผลตรวจ Instrument / เหตุผล</th><th>วิธีแก้ไข (ข้อเสนอ)</th><th>ผลตรวจรหัส Deny/C (กฎ A)</th></tr></thead>';
+  const head='<thead><tr><th>ลำดับ</th><th>AN</th><th>Instrument</th><th>ICD-9 ที่ลง</th><th>ผลตรวจ Instrument / เหตุผล</th><th>วิธีแก้ไข (ข้อเสนอ)</th><th>ผลตรวจความสัมพันธ์ของรหัส ICD10 และ ICD9</th></tr></thead>';
   $('#fcOut').innerHTML=`<div class="sheet">
-    ${res.bad.length?verdict('bad',`พบ ${res.bad.length} รายการที่ต้องแก้ก่อนเคลม`,`${esc(file.name)} · ${res.ofc?'สิทธิจ่ายตรง (ตรวจตามรายการกรมบัญชีกลาง) · ':''}${cases} เคส ${res.rows.length} รายการ`):verdict('ok','ไม่พบรายการติด C — เคลมได้ทั้งไฟล์',`${esc(file.name)} · ${res.ofc?'สิทธิจ่ายตรง (ตรวจตามรายการกรมบัญชีกลาง) · ':''}${cases} เคส ${res.rows.length} รายการ`)}
+    ${res.bad.length?verdict('bad',`พบ ${res.todo.length} รายการที่ต้องแก้ก่อนเคลม`,`${esc(file.name)} · ${res.ofc?'สิทธิจ่ายตรง (ตรวจตามรายการกรมบัญชีกลาง) · ':''}${cases} เคส ${res.rows.length} รายการ`):verdict('ok','ไม่พบรายการติด C — เคลมได้ทั้งไฟล์',`${esc(file.name)} · ${res.ofc?'สิทธิจ่ายตรง (ตรวจตามรายการกรมบัญชีกลาง) · ':''}${cases} เคส ${res.rows.length} รายการ`)}
     <div class="sheet-body" style="display:grid;gap:16px">
-      <div class="fc-sum"><div class="c"><b>${n.C}</b>✗ ติด C</div><div class="r"><b>${n.risk}</b>⚠ เสี่ยงติด C (ไม่มี ICD-9)</div><div class="n"><b>${n.notuc}</b>— ${res.ofc?'เบิกจ่ายตรงไม่ได้':'เบิก UC ไม่ได้'}</div>${res.ofc?'':`<div class="n"><b>${n.copay}</b>— ต้อง co-pay</div><div class="n"><b>${res.ovs.length}</b>— เกินจำนวน</div>`}<div class="o"><b>${n.ok}</b>✓ ไม่ติด C</div><div class="c"><b>${raCases}</b>✗ รหัสเสี่ยง Deny/C (เคส)</div><div class="n"><b>${raWarn}</b>⚠ ตรวจเพิ่ม (เคส)</div><div class="n"><b>${noInst}</b>เคสไม่มี Instrument</div></div>
-      <div class="fc-act">${fcHandle?`<button type="button" class="fc-btn" id="fcSave"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h8V4M8 20v-6h8v6"/></svg>บันทึกทับไฟล์เดิม</button><span class="hint" id="fcSaveMsg">เขียนทับไฟล์ ${esc(file.name)} ที่เลือกมา (ปิดไฟล์ใน Excel ก่อน)</span></div><div class="fc-act">`:''}<a class="fc-btn" href="${fcURL}" download="${esc(file.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v4h16v-4"/></svg>ดาวน์โหลดไฟล์ที่จัดการชีทแล้ว</a><span class="hint">ชื่อไฟล์เดิม · ชีท รอแก้ไข (${res.bad.length} แถว)${res.cps.length?` + co-pay (${res.cps.length} แถว)`:''}${res.ovs.length?` + Inst เกินจำนวน (${res.ovs.length} แถว)`:''} + ${esc(res.sheet)} · นำไปวางแทนไฟล์เดิมในโฟลเดอร์ตรวจสอบก่อนเคลม</span></div>
-      ${res.bad.length?`<div class="sec" style="margin:0"><h3>รายการที่ต้องแก้</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.bad.map(tr).join('')}</tbody></table></div></div>`:''}
+      <div class="fc-sum"><div class="c"><b>${n.C}</b>✗ ติด C</div><div class="r"><b>${n.risk}</b>⚠ เสี่ยงติด C (ไม่มี ICD-9)</div><div class="n"><b>${n.notuc}</b>— ${res.ofc?'เบิกจ่ายตรงไม่ได้':'เบิก UC ไม่ได้'}</div>${res.ofc?'':`<div class="n"><b>${n.copay}</b>— ต้อง co-pay</div><div class="n"><b>${res.ovs.length}</b>— เกินจำนวน</div>`}<div class="o"><b>${n.ok}</b>✓ ไม่ติด C</div><div class="c"><b>${raCases}</b>✗ ผิดความสัมพันธ์ ICD10-ICD9 (เคส)</div><div class="n"><b>${raWarn}</b>⚠ ตรวจเพิ่ม (เคส)</div><div class="n"><b>${noInst}</b>เคสไม่มี Instrument</div></div>
+      <div class="fc-act">${fcHandle?`<button type="button" class="fc-btn" id="fcSave"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h8V4M8 20v-6h8v6"/></svg>บันทึกทับไฟล์เดิม</button><span class="hint" id="fcSaveMsg">เขียนทับไฟล์ ${esc(file.name)} ที่เลือกมา (ปิดไฟล์ใน Excel ก่อน)</span></div><div class="fc-act">`:''}<a class="fc-btn" href="${fcURL}" download="${esc(file.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v4h16v-4"/></svg>ดาวน์โหลดไฟล์ที่จัดการชีทแล้ว</a><span class="hint">ชื่อไฟล์เดิม · ชีท รอแก้ไข (${res.todo.length} แถว)${res.cps.length?` + co-pay (${res.cps.length} แถว)`:''}${res.ovs.length?` + Inst เกินจำนวน (${res.ovs.length} แถว)`:''} + ${esc(res.sheet)} · นำไปวางแทนไฟล์เดิมในโฟลเดอร์ตรวจสอบก่อนเคลม</span></div>
+      ${res.bad.length?`<div class="sec" style="margin:0"><h3>รายการที่ต้องแก้</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.todo.map(x=>tr(x.r)).join('')}</tbody></table></div></div>`:''}
       ${res.cps.length?`<div class="sec" style="margin:0"><h3>รายการที่ต้อง co-pay (ไม่ติด C — แยกไว้ในชีท co-pay)</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.cps.map(tr).join('')}</tbody></table></div></div>`:''}
       ${res.ovs.length?`<div class="sec" style="margin:0"><h3>รายการที่เบิกเกินจำนวนจ่ายสูงสุด UC (ไม่ติด C — ส่วนที่เกินถูก deny ; แยกไว้ในชีท Inst เกินจำนวน)</h3><div class="tbl-wrap"><table class="fc-tbl">${head}<tbody>${res.ovs.map(tr).join('')}</tbody></table></div></div>`:''}
       <details class="more"><summary>ดูผลตรวจทุกแถว (${res.rows.length})</summary><div class="tbl-wrap" style="margin-top:8px"><table class="fc-tbl">${head}<tbody>${res.rows.map(tr).join('')}</tbody></table></div></details>
