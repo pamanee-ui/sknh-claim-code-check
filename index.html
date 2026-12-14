@@ -952,7 +952,7 @@ function makeRuleA(DATA){
 }
 /*CHECK-END*/
 const CHK=makeChecker(DATA), RA=makeRuleA(DATA);
-const RED='FFFF0000', WARN_TXT='อย่าเพิ่งเคลมเคสไฮไลท์สีแดง', TODO='รอแก้ไข', ALLOK='เคลมได้เลย', COPAYS='co-pay', OVERS='Inst เกินจำนวน';
+const RED='FFFF0000', WARN_TXT='อย่าเพิ่งเคลมเคสไฮไลท์สีแดง', TODO='รอแก้ไข', ALLOK='เคลมได้เลย', COPAYS='co-pay', OVERS='Inst เกินจำนวน'; const NOINST='เคลมได้เลย ไม่มี inst';
 const TH_M=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
 const thDate=d=>`${d.getDate()} ${TH_M[d.getMonth()]} ${String(d.getFullYear()+543).slice(-2)}`;
 const clone=o=>o?JSON.parse(JSON.stringify(o)):{};
@@ -1060,6 +1060,9 @@ async function processFile(file){
   for(const r of bad){ const row=ws.getRow(r.i); for(let k=1;k<=ncol;k++){const c=row.getCell(k); c.style={...clone(c.style),fill:{type:'pattern',pattern:'solid',fgColor:{argb:RED}}}} }
   if(bad.length){ const c=ws.getRow(lastR+2).getCell(1); c.value=WARN_TXT; c.style={font:{bold:true,color:{argb:RED},name:h1.font&&h1.font.name||'Tahoma',size:h1.font&&h1.font.size||11}} }
   if(ws.name!==ALLOK && !wb.getWorksheet(ALLOK)) ws.name=ALLOK;
+  // Pam 14 ธ.ค. 69: ชีทเคสไม่มี Instrument (มี AN + icd10 ไม่มี itemname เช่น Sheet1) → เปลี่ยนชื่อเป็น 'เคลมได้เลย ไม่มี inst' ทุกครั้ง วางก่อนชีท เคลมได้เลย
+  if(!wb.getWorksheet(NOINST)){ const ni=wb.worksheets.filter(w=>w!==ws&&w!==nw&&w!==cw&&w!==ow&&(hh=>findCol(hh,'icd10')>0&&findCol(hh,'an')>0&&!hh.some(x=>x!=null&&hkey(x)==='itemname'))(headerOf(w)));
+    if(ni.length===1){ ni[0].name=NOINST; ni[0].orderNo=ws.orderNo-0.5 } }
   // รอแก้ไข เป็นชีทแรกและเปิดขึ้นมาก่อน
   const base=Math.min(...wb.worksheets.map(w=>w.orderNo))-3; nw.orderNo=base; if(cw) cw.orderNo=base+1; if(ow) ow.orderNo=base+2; // รอแก้ไข → co-pay → Inst เกินจำนวน → ชีทอื่น
   wb.worksheets.forEach(w=>{ w.views=(w.views&&w.views.length?w.views:[{}]).map(v=>({...v,tabSelected:false})) });
