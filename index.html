@@ -875,7 +875,7 @@ function makeRuleA(DATA){
   const I9=new Map((DATA.icd9||[]).map(x=>[String(x[0]).replace('.',''),x[1]]));
   const I10=new Map((DATA.icd10||[]).map(x=>[String(x[0]).replace('.',''),x[1]]));
   const PASS='✓ ผ่านกฎรหัส';
-  const n10=k=>{const n=I10.get(k)||I10.get(k.slice(0,3)); return n?`${k} (${n})`:k};
+  const n10=k=>{const n=I10.get(k)||I10.get(k.slice(0,4))||I10.get(k.slice(0,3)); return n?`${k} (${n})`:k};
   const n9=k=>{const n=I9.get(k); return n?`${k} (${n})`:k};
   const has=(S,pre)=>{const p=[].concat(pre); return S.filter(c=>p.some(x=>c.startsWith(x)))};
   const J=(xs,f=n10)=>xs.map(f).join(', ');
