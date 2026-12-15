@@ -755,7 +755,7 @@ function makeChecker(DATA){
   function leaf9(g){ const out=[]; for(const x of [...new Set(g)].sort()){ const kids=I9K.filter(k=>k.startsWith(x)&&k!==x).sort(); out.push(...(kids.length?kids:[x])) }
     return [...new Set(out)].map(k=>I9.has(k)?`${k} (${I9.get(k)})`:k).join(' / ') }
   const REPLACE9={'2006|1359':['1311','1319']}; // Pam 27 พ.ย. 69
-  function trigFix(c,best,opts,S9){
+  function trigFix(c,best,opts,S9,S10=[]){
     if(opts.length<2) return null;
     const hit=best.filter(g=>g.some(k=>S9.has(k))).map(g=>[...new Set(g)].filter(k=>S9.has(k)).sort());
     const miss=best.filter(g=>!g.some(k=>S9.has(k)));
@@ -763,6 +763,7 @@ function makeChecker(DATA){
     const trig=hit.flat().map(k=>`${k} (${n9(k)})`).join(', '), need=miss.map(leaf9).join(' และ ');
     const why=`${c} ถ้าลง ${trig} ต้องลง ICD-9 คู่อย่างใดอย่างหนึ่ง: ${need} (I04)`;
     const allg=new Set(opts.flat(2)), pre=new Set(miss.flat().map(x=>x.slice(0,2)));
+    if(S9.has('1371')&&allg.has('1372')&&[...S10].some(k=>k.startsWith('H270'))) return [why,`ICD-10 มี H270 (${I10.get('H270')||'Aphakia'}) = ไม่มีเลนส์อยู่เดิม → ใส่เลนส์ภายหลัง : เปลี่ยน 1371 (${n9('1371')}) เป็น 1372 (${n9('1372')}) ไม่ต้องมีรหัสคู่ (ตรวจ op note ก่อน)`]; // Pam 15 ธ.ค. 69
     const wrong=[...S9].filter(x=>pre.has(x.slice(0,2))&&!allg.has(x)).sort();
     if(wrong.length){ const w=wrong[0], to=REPLACE9[c+'|'+w];
       return [why,`เปลี่ยน ${w} (${n9(w)}) เป็น `+(to?to.map(k=>`${k} (${n9(k)})`).join(' หรือ '):need)] }
@@ -846,7 +847,7 @@ function makeChecker(DATA){
     let best=opts[0],bn=-1; for(const o of opts){const n=o.filter(g=>g.some(k=>S9.has(k))).length; if(n>bn){bn=n;best=o}} // กรณีที่ใกล้ที่สุด
     const miss=best.filter(g=>!g.some(k=>S9.has(k)));
     if(!g10.length){
-      const sf=(opts.length===1&&siteFix(c,miss,S10,r.i9))||trigFix(c,best,opts,S9)||(opts.length===1&&nofxFix(c,miss,S10,r.i9));
+      const sf=(opts.length===1&&siteFix(c,miss,S10,r.i9))||trigFix(c,best,opts,S9,S10)||(opts.length===1&&nofxFix(c,miss,S10,r.i9));
       if(sf) return ['C',sf[0],sf[1]];
     }
     if(g10.length && !e.g10and){
