@@ -897,7 +897,7 @@ function makeRuleA(DATA){
     const out=[], add=(code,why,fix,lv='C')=>out.push([code,lv,why,fix]);
     let a=has(S10,'D61'), b=has(S10,['D630','D638','D695','D696','D70']);
     if(a.length&&b.length) add('CR39',`ลง ${J(a)} ร่วมกับ ${J(b)} — aplastic anaemia / pancytopenia รวมภาวะซีด เกล็ดเลือดต่ำ และเม็ดเลือดขาวต่ำไว้แล้ว (DENY CR39)`,`ตัด ${b.join(', ')} ออก (เหลือ ${a.join(', ')})`);
-    if(S10.includes('I251')&&S10.includes('I255')) add('CR45',`ลง ${n10('I251')} ร่วมกับ ${n10('I255')} (DENY CR45)`,'ตัด I251 ออก ; ลง I251 เฉพาะเมื่อมีผล CAG ยืนยัน');
+    if(S10.includes('I251')&&S10.includes('I255')&&!S9.some(c=>['8855','8856','8857'].includes(c))) add('CR45',`ลง ${n10('I251')} ร่วมกับ ${n10('I255')} (DENY CR45)`,'ตัด I251 ออก ; ลง I251 เฉพาะเมื่อมีผล CAG ยืนยัน');
     // CR5 acidosis (E872) — Pam 8 ธ.ค. 69 ตัดออก: ดูจากไฟล์ไม่ได้ว่ามีผล ABG หรือไม่
     const hf=has(S10,['I50','I110','I130','I132']);
     if(S10.includes('E877')&&hf.length) add('CR8',`ลง ${n10('E877')} ร่วมกับ ${J(hf)} — ภาวะน้ำเกินเป็นส่วนหนึ่งของหัวใจล้มเหลว (DENY CR8)`,'ตัด E877 ออก');
