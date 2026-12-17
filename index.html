@@ -811,6 +811,7 @@ function makeChecker(DATA){
     if(c!=='7207' && (INST[c][SK][4]==null||INST[c][SK][4]==='') && /^\d{4}$/.test(c)){
       const subs=[...SET].filter(k=>k.startsWith(c)&&k!==c).sort();
       const named=subs.filter(k=>r.nmI.includes(k));
+      if(c==='5702') return ['ok','5702 มีรหัสย่อยในระบบอยู่แล้ว (ไม่แสดงในไฟล์) — Pam 17 ธ.ค. 69','ไม่ต้องแก้']; // Pam 17 ธ.ค. 69
       if(named.length===1){ // HIS คีย์รหัสหัวข้อ แต่ชื่อรายการระบุรหัสย่อย เช่น "(5702) … (5702B)" (Pam 10 พ.ย. 69)
         const [st,why,fix]=check({...r,c:named[0]});
         return [st,`HIS คีย์ ${c} ชื่อรายการระบุ ${named[0]} ; `+why,fix];
