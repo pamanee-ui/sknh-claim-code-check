@@ -893,7 +893,7 @@ function makeRuleA(DATA){
   const FEMALE=['O','N7','N8','N90','N91','N92','N93','N94','N95','N96','N97','N98','C51','C52','C53','C54','C55','C56','C57','C58','D25','D26','D27','D28','Z32','Z33','Z34','Z35','Z36','Z37','Z39'];
   const MALE=['N40','N41','N42','N43','N44','N45','N46','N47','N48','N49','N50','N51','C60','C61','C62','C63','D29'];
   const DELIV=['O80','O81','O82','O83','O84','Z37'], BLOOD=['9903','9904'];
-  function rule(i10,i9,sex,los){
+  function rule(i10,i9,sex,los,pdx){ // pdx=true: ไฟล์ระบุ PDx และ i10[0] คือ PDx (Pam 17 ธ.ค. 69)
     const S10=[...new Set(i10.filter(Boolean).map(c=>c.toUpperCase().replace(/\./g,'')))];
     const S9=[...new Set(i9.filter(Boolean).map(c=>String(c).replace(/\./g,'')))];
     const out=[], add=(code,why,fix,lv='C')=>out.push([code,lv,why,fix]);
@@ -918,7 +918,7 @@ function makeRuleA(DATA){
     if(a.length&&b.length) add('256-7',`ลง ${J(a)} ในผู้ป่วย ${J(b)} (C 256-7)`,`เปลี่ยน ${a.join(', ')} เป็น I983 (Oesophageal varices with bleeding in diseases classified elsewhere)`+(S10.includes('K922')?' ; ตัด K922 ออก':''));
     a=has(S10,'C80'); b=has(S10,['C77','C78','C79']);
     if(a.length&&b.length){ if(S10[0].startsWith('C80')) add('256-5',`ลง ${J(a)} เป็นรหัสโรคหลัก (PDx) ทั้งที่ทราบตำแหน่งแพร่กระจาย ${J(b)} (C 256-5)`,`ตัด ${a.join(', ')} ออก ; ใช้ตำแหน่งที่แพร่กระจาย/รักษาอยู่ (C77–C79) เป็น PDx`);
-      else add('256-5',`ลง ${J(a)} ร่วมกับ ${J(b)} — ติด C เฉพาะเมื่อ C80 เป็นรหัสโรคหลัก (PDx) (C 256-5)`,`ตรวจ PDx ในชาร์ต: ถ้า ${a.join(', ')} เป็น PDx ให้ตัดออกและใช้ C77–C79 เป็น PDx ; ถ้าเป็นรหัสรอง เคลมได้`,'warn'); }
+      else if(!pdx) add('256-5',`ลง ${J(a)} ร่วมกับ ${J(b)} — ติด C เฉพาะเมื่อ C80 เป็นรหัสโรคหลัก (PDx) (C 256-5)`,`ตรวจ PDx ในชาร์ต: ถ้า ${a.join(', ')} เป็น PDx ให้ตัดออกและใช้ C77–C79 เป็น PDx ; ถ้าเป็นรหัสรอง เคลมได้`,'warn'); }
     a=has(S10,'M726');
     if(false&&a.length){ // Pam 15 ธ.ค. 69: ปิดกฎ M726 (NF) ไว้ก่อน
       if(!has(S9,['8622','841','8314']).length) add('M726',`ลง ${J(a)} แต่ไม่มีหัตถการ 8622 (Excisional debridement of wound, infection, or burn), 8410–8419 (Amputation of lower limb) หรือ 8314 (Fasciotomy)`,'เพิ่ม ICD-9 ตาม op note: 8622 / 8410–8419 / 8314 ; ถ้าไม่ได้ทำหัตถการ ทบทวนการวินิจฉัย M726 กับแพทย์');
@@ -987,11 +987,11 @@ function loadXL(){
   if(window.ExcelJS) return Promise.resolve();
   return xlP||(xlP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';s.onload=res;s.onerror=()=>{xlP=null;s.remove();rej(new Error('โหลดตัวอ่าน Excel ไม่ได้ — ตรวจการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่'))};document.head.appendChild(s)}));
 }
-// ชีทเคสไม่มี Instrument (Pam 17 ธ.ค. 69) — ตรงกับ preclaim/wr_noinst.py: รวมรหัสต่อ AN (diagtype 1 = PDx ก่อน), เขียน 3 คอลัมน์, แดงทุกแถวของเคสที่ผิด, ต่อท้ายบล็อกใน รอแก้ไข (ไม่แดง 1 แถว/เคส)
+// ชีทเคสไม่มี Instrument (Pam 17 ธ.ค. 69) — ตรงกับ preclaim/wr_noinst.py: รวมรหัสต่อ AN (PDx ก่อน: diagtype 1 หรือ name = Principal Diagnosis), เขียน 3 คอลัมน์, แดงทุกแถวของเคสที่ผิด, ต่อท้ายบล็อกใน รอแก้ไข (ไม่แดง 1 แถว/เคส)
 function checkNoInst(s1,td,dayOf){
   const h=headerOf(s1), fc=(...ns)=>{for(const n of ns){const i=findCol(h,n); if(i>0) return i} return -1};
   const ci10=fc('icd10'), ci9=fc('icd9'), can=fc('an'), cnm=fc('ชื่อผู้ป่วย','ชื่อ','ชื่อ-สกุล'), cad=fc('วันที่รับตัว','วันที่รับเข้า','regdate'), cdc=fc('วันที่จำหน่าย','dchdate'), csx=fc('เพศ','sex'), cdt=fc('diagtype'), cname=fc('name');
-  const tx=(r,k)=>k>0?cellText(s1.getRow(r).getCell(k).value):'', by=new Map(); let last=1;
+  const tx=(r,k)=>k>0?cellText(s1.getRow(r).getCell(k).value):'', isPdx=r=>tx(r,cdt)==='1'||tx(r,cname).toLowerCase().startsWith('principal'), by=new Map(); let last=1;
   s1.eachRow((row,i)=>{ if(i===1) return;
     if([NOINST_WARN,WARN_TXT].includes(tx(i,1))){ row.getCell(1).value=null; return }
     const an=tx(i,can); if(!an) return;
@@ -1004,10 +1004,10 @@ function checkNoInst(s1,td,dayOf){
     c.style={font:{...clone(h1.font),bold:true},fill:{type:'pattern',pattern:'solid',fgColor:{argb:'FFFFF2CC'}},alignment:{wrapText:true,vertical:'top'}}; s1.getColumn(ca+k).width=[24,60,45][k] });
   const cases=[];
   for(const [an,rs] of by){
-    const o=cdt>0?[...rs].sort((a,b)=>{const x=tx(a,cdt),y=tx(b,cdt); return x<y?-1:x>y?1:0}):rs, r0=rs[0];
+    const o=[...rs].sort((a,b)=>{const x=(isPdx(a)?'0':'1')+tx(a,cdt),y=(isPdx(b)?'0':'1')+tx(b,cdt); return x<y?-1:x>y?1:0}), r0=rs[0];
     const i10=[...new Set(o.flatMap(r=>CHK.codes10(tx(r,ci10))))], i9=[...new Set(rs.flatMap(r=>CHK.codes9(tx(r,ci9))))];
     const d1=cad>0?dayOf(s1.getRow(r0).getCell(cad).value):null, d2=cdc>0?dayOf(s1.getRow(r0).getCell(cdc).value):null;
-    const ra=RA.rule(i10,i9,RA.sexOf(tx(r0,cnm),tx(r0,csx)),d1!=null&&d2!=null?Math.round(d2-d1):null), rab=RA.isBad(ra), t=RA.texts(ra);
+    const ra=RA.rule(i10,i9,RA.sexOf(tx(r0,cnm),tx(r0,csx)),d1!=null&&d2!=null?Math.round(d2-d1):null,rs.some(r=>isPdx(r)&&CHK.codes10(tx(r,ci10)).length)), rab=RA.isBad(ra), t=RA.texts(ra);
     for(const r of rs){ const row=s1.getRow(r), f=clone(row.getCell(1).font);
       t.forEach((v,k)=>{const c=row.getCell(ca+k); c.value=v||null; c.style={font:clone(f),alignment:{wrapText:true,vertical:'top'}}});
       for(let k=1;k<=ncol;k++){ const c=row.getCell(k); if(c.fill&&c.fill.fgColor&&c.fill.fgColor.argb===RED){ const s=clone(c.style); delete s.fill; c.style=s } } }
