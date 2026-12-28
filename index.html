@@ -1021,6 +1021,16 @@ function makeRuleA(DATA){
     }
     return out.some(t=>t.startsWith('ถ้า'))?out.join(' ; '):out.length?'ถ้า ICD-10 ถูก ทบทวน ICD-9 ; '+out.join(' ; '):'';
   }
+  // อาจพิมพ์รหัสสลับกัน (Pam 28 ธ.ค. 69): เลขชุดเดียวกันสลับลำดับ เป็นรหัสที่มีจริง และเข้ากับ ICD-10 ของเคส — ต้องตรงกับ swap_hint ใน rule_a.py
+  function swapHint(m,S10,S9){
+    const perm=s=>s.length<2?[s]:[...s].flatMap((c,i)=>perm(s.slice(0,i)+s.slice(i+1)).map(r=>c+r)), out=[];
+    for(const x of m){
+      if(x.length!==4) continue;
+      const c=[...new Set(perm(x))].sort().filter(y=>y!==x&&n9(y)!==y&&!S9.includes(y)&&((['72','73','74'].includes(y.slice(0,2))&&has(S10,['O80','O81','O82','O83','O84','Z37']).length)||DXMATCH.some(r=>r[2].some(q=>y.startsWith(q))&&has(S10,r[3]).length)));
+      if(c.length) out.push(`อาจพิมพ์รหัสสลับกัน: ${x} กับ ${c.map(n9).join(' หรือ ')} ใช้เลขชุดเดียวกัน และรหัสหลังเข้ากับ ICD-10 ของเคส — ถ้าพิมพ์สลับจริง เปลี่ยน ${x} เป็น ${c.join(' หรือ ')}`);
+    }
+    return out.map(t=>t+' ; ').join('');
+  }
   function rule(i10,i9,sex,los,pdx,home){ /* home=true: วิธีการจำหน่าย = With Approval */ // pdx=true: ไฟล์ระบุ PDx และ i10[0] คือ PDx (Pam 17 ธ.ค. 69)
     const S10=[...new Set(i10.filter(Boolean).map(c=>c.toUpperCase().replace(/\./g,'')))];
     const S9=[...new Set(i9.filter(Boolean).map(c=>String(c).replace(/\./g,'')))];
@@ -1087,7 +1097,7 @@ function makeRuleA(DATA){
     if(l.length){
       const ex=[...new Set(l.flatMap(x=>x[3]))], hint=fxHint(l.flatMap(x=>x[1]),S10,S9);
       add('โรคไม่ตรงหัตถการ',`ลง ${J(l.flatMap(x=>x[1]),n9)} = ${l.map(x=>x[0]).join(' / ')} แต่ ICD-10 (${S10.join(', ')}) ไม่มีโรคที่เข้ากับหัตถการนี้ — อาจถูกปฏิเสธการจ่าย`,
-        `ตรวจ op note และเวชระเบียน: ถ้าหัตถการถูก ให้แพทย์ทบทวน ICD-10 ให้ตรงตามจริง (กลุ่มที่เข้ากัน เช่น ${J(ex)}) ; `+(hint||'ถ้า ICD-10 ถูก ทบทวน ICD-9'),'warn'); }
+        swapHint(l.flatMap(x=>x[1]),S10,S9)+`ตรวจ op note และเวชระเบียน: ถ้าหัตถการถูก ให้แพทย์ทบทวน ICD-10 ให้ตรงตามจริง (กลุ่มที่เข้ากัน เช่น ${J(ex)}) ; `+(hint||'ถ้า ICD-10 ถูก ทบทวน ICD-9'),'warn'); }
     if(!has(S10,FX785_OK).length) for(const [c,nm,fx,red,orif] of FX785){ const a=has(S10,fx); if(S9.includes(c)&&a.length&&!has(S9,red).length)
       add('โรคไม่ตรงหัตถการ',`ลง ${J(a)} = กระดูกหัก แต่ลง ${n9(c)} ซึ่งเป็นการใส่โลหะยึดโดยไม่ได้จัดกระดูก และไม่มีรหัสจัดกระดูกหัก (79xx) ตำแหน่งเดียวกัน`,
         `ตรวจ op note: ถ้าผ่าตัดจัดกระดูกและยึดตรึง เปลี่ยน ${c} เป็น ${n9(orif)} ; ถ้ายึดตรึงโดยไม่ได้จัดกระดูกจริง คงรหัสเดิม`,'warn'); }
