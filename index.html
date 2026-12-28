@@ -349,6 +349,7 @@ html{-webkit-text-size-adjust:100%}
       <p>เลือกไฟล์ <b>Instตรวจสอบก่อนเคลม</b> (.xlsx) ที่มีคอลัมน์ icd10, icd9 และ itemname (1 แถว = 1 Instrument ; เคส IPD ที่ไม่มี Instrument ใส่ได้ ปล่อย itemname ว่าง หรือแยกเป็นอีกชีทที่มี AN, icd10, icd9) ระบบจะตรวจ 2 อย่าง — Instrument ตามกฎ "สรุป ICD 9" และ <b>ความสัมพันธ์ของรหัส ICD10 และ ICD9</b> (รหัสที่เสี่ยงถูก DENY หรือติด C) ทุกเคส — แล้วจัดการชีทให้ บันทึกทับไฟล์เดิมได้ (Chrome / Edge) หรือดาวน์โหลด:</p>
       <ol>
         <li>ตั้งแต่ 23 ธ.ค. 69 ตรวจเพิ่มว่า <b>ICD-10 เข้ากับหัตถการ ICD-9</b> (กระดูกหักตามตำแหน่ง เอ็นและข้อ ข้อเทียม กระดูกสันหลัง ไส้เลื่อน PCI) ถ้าไม่มีโรคที่เข้ากันจะขึ้น ⚠ โรคไม่ตรงหัตถการ</li>
+        <li>ตั้งแต่ 28 ธ.ค. 69 <b>วิธีแก้ไขเจาะจงตามเคส</b> เช่น บอกว่าควรเปลี่ยนรหัสใดเป็นรหัสใด หรือควรถาม OR เรื่อง Instrument (เป็นข้อเสนอ ต้องตรวจ op note ก่อนแก้ทุกครั้ง)</li>
         <li>เพิ่มคอลัมน์ ผลตรวจ Instrument / เหตุผล / วิธีแก้ไข และ ผลตรวจความสัมพันธ์ของรหัส ICD10 และ ICD9 / เหตุผล / วิธีแก้ไข ต่อท้ายทุกแถว</li>
         <li>ชีทแรก <b>รอแก้ไข</b> = ด้านบน: แถว Instrument ติด C / เสี่ยงติด C (ถ้าเคสผ่านความสัมพันธ์ของรหัส ICD10 และ ICD9 ช่องนั้นเว้นว่าง) ; ด้านล่าง: เคสที่ผิดความสัมพันธ์ของรหัส ICD10 และ ICD9 แต่ Instrument ไม่ติด C — เคสละ 1 แถว ไม่แสดงเรื่อง Instrument (รวม ⚠ ตรวจเพิ่ม: เข้า รอแก้ไข และไฮไลท์แดงเหมือนกัน ตั้งแต่ไฟล์ 22 ธ.ค. 69)</li>
         <li>ชีท <b>co-pay</b> = แถวที่ใช้ Instrument ที่ไม่มีในสิทธิ UC แต่ UC มีรายการใกล้เคียง (ผู้ป่วยต้อง co-pay) — สร้างเมื่อพบเท่านั้น</li>
@@ -750,6 +751,40 @@ function makeChecker(DATA){
     ['S825','6'],['S826','6'],['S827','6'],['S828','6'],['S829','6'],['S920','7'],['S921','7'],['S922','7'],['S923','7'],
     ['S924','8'],['S925','8'],['S420','9'],['S421','9'],['S32','9'],['S22','9']];
   function fx10(S10){ const out=[]; for(const k of S10){ const f=FX_SITE.find(([p])=>k.startsWith(p)); if(f) out.push([k,f[1],k.length>=5&&k[4]==='1']) } return out }
+  const nm9=k=>`${k} (${n9(k)})`;
+  function siteSwap(g,site,sites,i9){ // Pam 28 ธ.ค. 69: "เปลี่ยน X เป็น Y" แทน "เพิ่ม" ; ตรงกับ site_swap ใน combine.py
+    const o='793'+site, cl='791'+site;
+    if(i9.includes('792'+site)&&g.has(o)) return `เปลี่ยน ICD-9 ${nm9('792'+site)} เป็น ${nm9(o)} ถ้า op note ยืนยันว่าใส่โลหะยึด`;
+    if(i9.includes('790'+site)) return `เปลี่ยน ICD-9 ${nm9('790'+site)} เป็น `+[cl,o].filter(y=>g.has(y)).map(nm9).join(' หรือ ')+' ตาม op note ถ้าใส่โลหะยึด';
+    for(const x of i9) if(x.length===4&&['791','793'].includes(x.slice(0,3))&&!sites.includes(x[3])&&site!=='9'&&g.has(x.slice(0,3)+site))
+      return `ตรวจตำแหน่งกระดูกใน op note: ถ้า ICD-10 ถูก เปลี่ยน ICD-9 ${nm9(x)} เป็น ${nm9(x.slice(0,3)+site)} ; ถ้า ICD-9 ถูก ให้แพทย์ทบทวน ICD-10`;
+    return null;
+  }
+  // Pam 28 ธ.ค. 69: คำแนะนำเจาะจงตามเคส ; ต้องตรงกับ SWAP9 / DXPICK9 / better_fix ใน combine.py
+  const SWAP9={'5608':{'5300':'5305','5301':'5303','5302':'5304','5310':'5317','5311':'5314','5312':'5315','5313':'5316','5329':'5321','5349':'5341','5351':'5361'}};
+  const DXPICK9=[['5608','K40',['5303','5304','5305']],['5608','K41',['5321']],['5608','K42',['5341','5342']],['5608','K43',['5361','5362']],['4015','I743',['3929']],['4015','I702',['3929']],['4015','N185',['3927']],['7307','M766',['8364']]];
+  const NOFAM=['3891','3893','3895','3995'], END_FIX=' ; ถ้าไม่ได้ทำหัตถการนี้ ทบทวนการใช้ Instrument';
+  function betterFix(c,miss,S10,i9){
+    if(miss.length!==1) return null;
+    const g=new Set(miss[0]), d10=k=>I10.get(k)||I10.get(k.slice(0,4))||'';
+    for(const x of i9){ const y=(SWAP9[c]||{})[x]; if(y&&g.has(y)) return `เปลี่ยน ICD-9 ${nm9(x)} เป็น ${nm9(y)} ถ้า op note ยืนยันว่าใส่ graft/mesh ; ถ้าไม่ได้ใส่ ทบทวนการใช้ Instrument` }
+    if([...g].some(x=>x.startsWith('79'))) for(const [k,site] of fx10(S10)){
+      const h=['793'+site,'791'+site].filter(x=>i9.includes(x)&&!g.has(x));
+      if(h.length) return `ICD-9 ${nm9(h[0])} ตรงกับ ICD-10 ${k} (${d10(k)}) แล้ว แต่ ${c} ไม่ได้ใช้กับตำแหน่งนี้ → แจ้งงานจัดเก็บสอบถาม OR ว่าคีย์ Instrument ถูกต้องหรือไม่ ; ถ้าทำหัตถการตำแหน่งอื่นด้วย ให้ลง ICD-9 และ ICD-10 ของตำแหน่งนั้นเพิ่ม`;
+    }
+    for(const [c_,pre,to0] of DXPICK9){
+      const k=S10.find(k=>k.startsWith(pre)), to=to0.filter(x=>g.has(x));
+      if(c!==c_||!k||!to.length) continue;
+      const p=c==='4015'?i9.find(x=>['3956','3957','3958'].includes(x)):null;
+      return `ตรวจ op note: ICD-10 ${k} (${d10(k)}) ถ้าทำหัตถการนี้ เพิ่ม ICD-9 `+to.map(nm9).join(' หรือ ')+(pre==='K43'?` ; ถ้าเป็น ventral hernia อื่นที่ลง ${nm9('5369')} ให้ถาม OR ว่าใช้ Instrument 5611 หรือ 5608`:'')+(p?` ; ถ้าทำเฉพาะ patch graft ${nm9(p)} ไม่ได้ทำ bypass ทบทวนการใช้ Instrument 4015`:END_FIX);
+    }
+    if(compress9(g).split(', ').length>5) for(const x of i9){
+      if(x.length!==4||+x.slice(0,2)>=87||['78','79'].includes(x.slice(0,2))||NOFAM.includes(x)) continue;
+      const L=[...g].filter(y=>y.slice(0,3)===x.slice(0,3)).sort();
+      if(L.length&&L.length<=8) return `ตรวจ op note เทียบกับ ${nm9(x)} ที่ลงไว้: รหัสหมวดเดียวกันที่คู่กับ ${c} คือ `+L.map(nm9).join(' / ')+' — ถ้าตรงกับที่ทำจริงให้แก้หรือเพิ่มรหัส'+END_FIX;
+    }
+    return null;
+  }
   function siteFix(c,miss,S10,i9){
     const fx=fx10(S10); if(!fx.length||miss.length!==1) return null;
     const g=new Set(miss[0]), [k,site,opn]=fx[0], orif='793'+site, crif='791'+site;
@@ -759,6 +794,8 @@ function makeChecker(DATA){
     const bad=i9.filter(x=>x.startsWith('796')&&!opn);
     why+=` — แถวนี้ลง ${i9.join(', ')||'—'} ไม่อยู่ในคู่ (I04)`;
     if(bad.length) why+=` ; ${bad.join(', ')} (${n9(bad[0])}) ใช้กับกระดูกหักแบบเปิด แต่ ICD-10 เป็นกระดูกหักแบบปิด`;
+    const sw=siteSwap(g,site,fx.map(f=>f[1]),i9);
+    if(sw) return [why,sw+(bad.length?` ; ทบทวน ${bad.join(', ')}`:'')+' ; ถ้าไม่ได้ใส่โลหะยึด ทบทวนการใช้ Instrument'];
     let fix=`เพิ่ม ICD-9 ${main} (${n9(main)}) ตาม op note`;
     if(main===orif&&g.has(crif)) fix+=` — ถ้าเป็น closed reduction ใช้ ${crif} (${n9(crif)})`;
     if(bad.length) fix+=` ; ทบทวน ${bad.join(', ')}`;
@@ -876,7 +913,7 @@ function makeChecker(DATA){
       const fx='เพิ่ม ICD-9 '+miss.map(fmtg).join(' และ ')+' ตาม op note หรือเพิ่ม ICD-10 '+fmt10(g10)+' ตามเวชระเบียน ; ถ้าไม่เข้าข้อบ่งชี้ ทบทวนการใช้ Instrument';
       return ['C',`${c} ต้องคู่กับ ICD-9: ${need} หรือ ICD-10: ${fmt10(g10)} — แถวนี้ลง ICD-9 ${r.i9.join(', ')||'—'} / ICD-10 ${S10.join(', ')||'—'} ไม่อยู่ในคู่ (I04)`,fx];
     }
-    const fix='เพิ่ม ICD-9 '+miss.map(fmtg).join(' และ ')+' ตาม op note'+(opts.length>1?' (หรือลงตามกรณีอื่นในเหตุผล)':'')+' ; ถ้าไม่ได้ทำหัตถการนี้ ทบทวนการใช้ Instrument';
+    const fix=(!g10.length&&betterFix(c,miss,S10,r.i9))||'เพิ่ม ICD-9 '+miss.map(fmtg).join(' และ ')+' ตาม op note'+(opts.length>1?' (หรือลงตามกรณีอื่นในเหตุผล)':'')+' ; ถ้าไม่ได้ทำหัตถการนี้ ทบทวนการใช้ Instrument';
     return ['C',`${c} ต้องคู่กับ ICD-9: ${need} — แถวนี้ลง ${r.i9.join(', ')} ไม่อยู่ในคู่ (I04)`,fix];
   }
   const label=(st,why)=>st==='ok'&&why.includes(IND_TXT)?'⚠ '+IND_TXT:st==='C'?'✗ ติด C'+((why.match(/\((I\d\d)\)/)||[])[1]?` (${why.match(/\((I\d\d)\)/)[1]})`:''):st==='risk'?'⚠ เสี่ยงติด C':st==='notuc'?(why.includes('จ่ายตรง')?'— ไม่ติด C แต่เบิกจ่ายตรงไม่ได้':'— ไม่ติด C แต่เบิก UC ไม่ได้'):st==='copay'?'— ไม่ติด C แต่ต้อง co-pay':why.startsWith('เคสนี้ไม่มีรายการ Instrument')?'— ไม่มี Instrument':'✓ ไม่ติด C';
@@ -970,6 +1007,20 @@ function makeRuleA(DATA){
     ["7857", "tibia/fibula", ["S821", "S822", "S823", "S824", "S825", "S826", "S827", "S828"], ["7906", "7916", "7926", "7936", "7956", "7946"], "7936"],
     ["7858", "tarsals/metatarsals", ["S920", "S921", "S922", "S923"], ["7907", "7917", "7927", "7937", "7957", "7947"], "7937"]
   ], FX785_OK=["M80", "M84", "M90", "M96", "T84", "T92", "T93", "C40", "C41", "C795", "D16", "D48", "M85", "M86", "M87", "M89", "M93", "M21", "Q"];
+  // Pam 28 ธ.ค. 69: บอก ICD-9 ที่ตรงกับกระดูกหักใน ICD-10 + รหัส external fixator (781x) ตำแหน่งเดียวกัน — ต้องตรงกับ fx_hint ใน rule_a.py
+  const FXS=[['S422','1'],['S423','1'],['S424','1'],['S52','2'],['S620','3'],['S621','3'],['S622','3'],['S623','3'],['S624','3'],['S625','4'],['S626','4'],['S627','4'],['S72','5'],['S82','6'],['S920','7'],['S921','7'],['S922','7'],['S923','7'],['S924','8'],['S925','8']];
+  const EXFIX={'1':'7812','2':'7813','3':'7814','5':'7815','6':'7817','7':'7818'};
+  function fxHint(m,S10,S9){
+    const fx=[]; for(const k of S10){ const f=FXS.find(([p])=>k.startsWith(p)); if(f&&!fx.some(y=>y[1]===f[1])) fx.push([k,f[1]]) }
+    const out=[];
+    for(const x of m){
+      if(!['791','793'].includes(x.slice(0,3))) continue;
+      const to=fx.filter(f=>!S9.includes(x.slice(0,3)+f[1]));
+      if(to.length) out.push(`ถ้า ICD-10 ${to.map(f=>n10(f[0])).join(' / ')} ถูก เปลี่ยน ${n9(x)} เป็น ${to.map(f=>n9(x.slice(0,3)+f[1])).join(' หรือ ')} ตามตำแหน่งที่ทำจริง`);
+      const e=EXFIX[x[3]]; if(e&&S9.includes(e)) out.push(`${n9(e)} เป็นรหัสตำแหน่งเดียวกับ ${x} ให้ตรวจพร้อมกัน`);
+    }
+    return out.some(t=>t.startsWith('ถ้า'))?out.join(' ; '):out.length?'ถ้า ICD-10 ถูก ทบทวน ICD-9 ; '+out.join(' ; '):'';
+  }
   function rule(i10,i9,sex,los,pdx,home){ /* home=true: วิธีการจำหน่าย = With Approval */ // pdx=true: ไฟล์ระบุ PDx และ i10[0] คือ PDx (Pam 17 ธ.ค. 69)
     const S10=[...new Set(i10.filter(Boolean).map(c=>c.toUpperCase().replace(/\./g,'')))];
     const S9=[...new Set(i9.filter(Boolean).map(c=>String(c).replace(/\./g,'')))];
@@ -1032,9 +1083,9 @@ function makeRuleA(DATA){
     for(const [g,nm,p9,p10,ex] of DXMATCH){ const m=has(S9,p9); if(m.length){ if(!grp.has(g)) grp.set(g,[]); grp.get(g).push([nm,m,has(S10,p10).length>0,ex]) } }
     const l=S10.length?[...grp.values()].filter(v=>!v.some(y=>y[2])).flat():[]; // รวมทุกกลุ่มที่ไม่เข้ากันเป็นข้อความเดียว
     if(l.length){
-      const ex=[...new Set(l.flatMap(x=>x[3]))];
+      const ex=[...new Set(l.flatMap(x=>x[3]))], hint=fxHint(l.flatMap(x=>x[1]),S10,S9);
       add('โรคไม่ตรงหัตถการ',`ลง ${J(l.flatMap(x=>x[1]),n9)} = ${l.map(x=>x[0]).join(' / ')} แต่ ICD-10 (${S10.join(', ')}) ไม่มีโรคที่เข้ากับหัตถการนี้ — อาจถูกปฏิเสธการจ่าย`,
-        `ตรวจ op note และเวชระเบียน: ถ้าหัตถการถูก ให้แพทย์ทบทวน ICD-10 ให้ตรงตามจริง (กลุ่มที่เข้ากัน เช่น ${J(ex)}) ; ถ้า ICD-10 ถูก ทบทวน ICD-9`,'warn'); }
+        `ตรวจ op note และเวชระเบียน: ถ้าหัตถการถูก ให้แพทย์ทบทวน ICD-10 ให้ตรงตามจริง (กลุ่มที่เข้ากัน เช่น ${J(ex)}) ; `+(hint||'ถ้า ICD-10 ถูก ทบทวน ICD-9'),'warn'); }
     if(!has(S10,FX785_OK).length) for(const [c,nm,fx,red,orif] of FX785){ const a=has(S10,fx); if(S9.includes(c)&&a.length&&!has(S9,red).length)
       add('โรคไม่ตรงหัตถการ',`ลง ${J(a)} = กระดูกหัก แต่ลง ${n9(c)} ซึ่งเป็นการใส่โลหะยึดโดยไม่ได้จัดกระดูก และไม่มีรหัสจัดกระดูกหัก (79xx) ตำแหน่งเดียวกัน`,
         `ตรวจ op note: ถ้าผ่าตัดจัดกระดูกและยึดตรึง เปลี่ยน ${c} เป็น ${n9(orif)} ; ถ้ายึดตรึงโดยไม่ได้จัดกระดูกจริง คงรหัสเดิม`,'warn'); }
